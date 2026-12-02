@@ -204,7 +204,7 @@ fn main() {}
     )?;
 
     assert_eq!(
-        include_bytes_expr(&json, "builtin #include_bytes").type_full_name(),
+        include_bytes_expr(&json, "k#include_bytes").type_full_name(),
         "&[u8; 2]"
     );
 
