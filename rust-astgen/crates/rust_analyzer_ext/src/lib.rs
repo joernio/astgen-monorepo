@@ -58,7 +58,7 @@ pub fn normalize_assoc_type<'db>(
     semantics: &Semantics<'db, RootDatabase>,
 ) -> Option<Type<'db>> {
     let segment = path.qualifier().and_then(|qualifier| qualifier.segment())?;
-    let anchor = segment.type_anchor().and_then(|anchor| anchor.ty())?;
+    let anchor = segment.type_anchor().and_then(|anchor| anchor.self_ty())?;
     let anchor = semantics.resolve_type(&anchor)?;
     let normalized = anchor.normalize_trait_assoc_type(semantics.db, &[], assoc_type)?;
     normalized

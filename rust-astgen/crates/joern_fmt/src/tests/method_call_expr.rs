@@ -718,7 +718,6 @@ fn f(t: T) {
 }
 
 #[test]
-#[ignore = "TODO: 0.0.344 started to crash on this."]
 fn derive_with_higher_ranked_projection_field() {
     check_method_call_method_full_name(
         r#"
