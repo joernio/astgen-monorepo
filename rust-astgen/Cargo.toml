@@ -3,7 +3,7 @@ members = ["crates/joern_fmt", "crates/rust_analyzer_ext", "crates/rust_ast_func
 default-members = [".", "crates/joern_fmt"]
 
 [workspace.package]
-version = "0.28.9"
+version = "0.28.10"
 edition = "2024"
 
 [workspace.dependencies]
@@ -41,6 +41,7 @@ rust_analyzer_ext = { path = "crates/rust_analyzer_ext" }
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.149"
 log = "0.4.29"
+regex-lite = "0.1.9"
 ra_ap_syntax.workspace = true
 
 [dev-dependencies]

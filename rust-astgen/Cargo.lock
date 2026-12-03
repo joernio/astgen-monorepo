@@ -461,7 +461,7 @@ checksum = "a037eddb7d28de1d0fc42411f501b53b75838d313908078d6698d064f3029b24"
 
 [[package]]
 name = "joern_fmt"
-version = "0.28.9"
+version = "0.28.10"
 dependencies = [
  "ra_ap_hir",
  "ra_ap_ide_db",
@@ -1482,6 +1482,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "regex-lite"
+version = "0.1.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cab834c73d247e67f4fae452806d17d3c7501756d98c8808d7c9c7aa7d18f973"
+
+[[package]]
 name = "rowan"
 version = "0.18.0-alpha.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1496,7 +1502,7 @@ dependencies = [
 
 [[package]]
 name = "rust_analyzer_ext"
-version = "0.28.9"
+version = "0.28.10"
 dependencies = [
  "ra-ap-rustc_parse_format",
  "ra_ap_hir",
@@ -1509,7 +1515,7 @@ dependencies = [
 
 [[package]]
 name = "rust_ast_function_fullnames"
-version = "0.28.9"
+version = "0.28.10"
 dependencies = [
  "anyhow",
  "clap",
@@ -1525,7 +1531,7 @@ dependencies = [
 
 [[package]]
 name = "rust_ast_gen"
-version = "0.28.9"
+version = "0.28.10"
 dependencies = [
  "anyhow",
  "clap",
@@ -1539,6 +1545,7 @@ dependencies = [
  "ra_ap_project_model",
  "ra_ap_syntax",
  "ra_ap_vfs",
+ "regex-lite",
  "rust_analyzer_ext",
  "serde",
  "serde_json",
@@ -1639,7 +1646,7 @@ dependencies = [
 
 [[package]]
 name = "scala_bindings_gen"
-version = "0.28.9"
+version = "0.28.10"
 dependencies = [
  "anyhow",
  "clap",

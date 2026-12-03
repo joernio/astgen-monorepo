@@ -33,12 +33,15 @@ Options:
       --target <TRIPLE>             rustc target triple override (e.g. x86_64-pc-windows-msvc)
       --features <FEAT,...>         Cargo features to enable on the workspace crate
       --no-default-features           Do not enable default features on the workspace crate
+      --exclude-regex <REGEX>       Skip files and folders whose path relative to the input directory is matched as a whole by this regex
   -h, --help                        Print help
 ```
 
 One `.json` file is produced per `.rs` source file, mirroring the input directory structure.
 
 Files below folders whose name starts with a dot (`.cache`, `.git`, `.venv`, ...) are never processed, not even if they belong to a crate, e.g., as a path dependency. The input directory itself may be hidden.
+
+`--exclude-regex` skips further files and folders. The regex has to match the whole path relative to the input directory, using the path separator of the operating system (`/` or `\\`), and uses the [`regex-lite`](https://docs.rs/regex-lite) syntax. A match on a folder skips everything below it, e.g., `(.*[/\\])?generated` skips every folder or file named `generated`. An invalid regex is an error.
 
 By default, the host target and the workspace crate's default features are used. Use `--target` to analyze platform-specific stdlib code (e.g. Windows-only modules), and `--features` to activate feature-gated items in the workspace crate.
 

@@ -1,4 +1,5 @@
 use anyhow::{Context, Result, bail};
+use regex_lite::Regex;
 use std::path::{Component, Path, PathBuf};
 
 pub struct RustAstGenConfig {
@@ -21,6 +22,8 @@ pub struct RustAstGenConfig {
     pub(crate) pretty_print: bool,
     /// When true, run build scripts and expand proc-macros.
     pub(crate) expand_proc_macros: bool,
+    /// Files and folders whose path relative to the input directory this matches as a whole are not processed.
+    pub(crate) exclude_regex: Option<Regex>,
 }
 
 impl RustAstGenConfig {
@@ -49,9 +52,42 @@ impl RustAstGenConfig {
             no_default_features,
             pretty_print,
             expand_proc_macros,
+            exclude_regex: None,
         };
 
         Ok(config)
+    }
+
+    /// Do not process files below a file or folder whose path relative to the input directory is matched as a whole
+    /// by `regex`, with the path separator of the operating system. The empty regex excludes nothing.
+    pub fn with_exclude_regex(mut self, regex: &str) -> Result<Self> {
+        self.exclude_regex = if regex.is_empty() {
+            None
+        } else {
+            Some(
+                Regex::new(&format!("^(?:{regex})$"))
+                    .with_context(|| format!("invalid --exclude-regex `{regex}`"))?,
+            )
+        };
+        Ok(self)
+    }
+
+    /// Whether `file_path` is excluded by the regex of the user: the regex matches its path relative to the input
+    /// directory, or the path of one of the folders in between, which excludes everything below them.
+    pub(crate) fn is_excluded_by_regex(&self, file_path: &Path) -> bool {
+        let Some(regex) = &self.exclude_regex else {
+            return false;
+        };
+        let Ok(relative_path) =
+            dunce::simplified(file_path).strip_prefix(&self.input_dir_full_path)
+        else {
+            return false;
+        };
+
+        relative_path
+            .ancestors()
+            .filter(|ancestor| !ancestor.as_os_str().is_empty())
+            .any(|ancestor| regex.is_match(&ancestor.to_string_lossy()))
     }
 
     fn ensure_paths_are_absolute(input_path: &Path, output_path: &Path) -> Result<()> {
@@ -117,6 +153,44 @@ impl RustAstGenConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[cfg(unix)]
+    fn test_is_excluded_by_regex() -> Result<()> {
+        let config = |regex: &str| {
+            RustAstGenConfig::new(
+                PathBuf::from("/input"),
+                PathBuf::from("/output"),
+                1,
+                true,
+                false,
+                None,
+                vec![],
+                false,
+                false,
+                true,
+            )?
+            .with_exclude_regex(regex)
+        };
+
+        let generated = config("(.*/)?generated")?;
+        assert!(generated.is_excluded_by_regex(Path::new("/input/generated/lib.rs")));
+        assert!(generated.is_excluded_by_regex(Path::new("/input/src/generated/deep/lib.rs")));
+        assert!(!generated.is_excluded_by_regex(Path::new("/input/src/generated_not/lib.rs")));
+        assert!(!generated.is_excluded_by_regex(Path::new("/input/src/lib.rs")));
+        assert!(!generated.is_excluded_by_regex(Path::new("/other/generated/lib.rs")));
+
+        let file = config("src/lib\\.rs")?;
+        assert!(file.is_excluded_by_regex(Path::new("/input/src/lib.rs")));
+        assert!(!file.is_excluded_by_regex(Path::new("/input/src/lib.rs.bak")));
+
+        // the regex has to match the whole path
+        assert!(!config("lib")?.is_excluded_by_regex(Path::new("/input/lib.rs")));
+        assert!(!config("")?.is_excluded_by_regex(Path::new("/input/lib.rs")));
+        assert!(config("(unclosed").is_err());
+
+        Ok(())
+    }
 
     #[test]
     #[cfg(unix)]

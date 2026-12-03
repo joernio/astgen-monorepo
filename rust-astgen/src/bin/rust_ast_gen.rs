@@ -62,6 +62,12 @@ struct RustAstGenCliArgs {
     #[arg(long = "pretty-print", default_value_t = false)]
     pretty_print: bool,
 
+    #[arg(
+        help = "Skip files and folders whose path relative to the input directory is matched as a whole by this regex"
+    )]
+    #[arg(long = "exclude-regex", default_value = "")]
+    exclude_regex: String,
+
     #[arg(help = "Run build scripts and expand proc-macros")]
     #[arg(long = "expand-proc-macros", default_value_t = false)]
     expand_proc_macros: bool,
@@ -125,6 +131,7 @@ impl TryFrom<RustAstGenCliArgs> for RustAstGenConfig {
             args.no_default_features,
             args.pretty_print,
             args.expand_proc_macros,
-        )
+        )?
+        .with_exclude_regex(&args.exclude_regex)
     }
 }

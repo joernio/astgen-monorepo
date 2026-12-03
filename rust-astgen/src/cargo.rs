@@ -146,5 +146,9 @@ fn should_collect_file(config: &RustAstGenConfig, vfs_path: &VfsPath) -> bool {
         .filter(|p| config.is_in_hidden_folder(p.as_ref()))
         .is_some();
 
-    is_rust_file && is_inside_input_dir && !is_in_hidden_folder
+    let is_excluded = vfs_path
+        .filter(|p| config.is_excluded_by_regex(p.as_ref()))
+        .is_some();
+
+    is_rust_file && is_inside_input_dir && !is_in_hidden_folder && !is_excluded
 }
