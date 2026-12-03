@@ -1,4 +1,7 @@
-use ra_ap_hir::{Crate, HirFileId, Impl, InFile, Semantics, Type, TypeAlias, db::HirDatabase};
+use ra_ap_hir::{
+    AsAssocItem, Crate, Function, HirFileId, Impl, InFile, Semantics, Type, TypeAlias,
+    db::HirDatabase,
+};
 use ra_ap_hir_ty::next_solver::GenericArgs;
 use ra_ap_ide_db::RootDatabase;
 use ra_ap_rustc_parse_format::{ParseMode, Parser, Piece, Position};
@@ -73,6 +76,17 @@ pub fn impl_trait_args<'db>(
 ) -> Option<GenericArgs<'db>> {
     let trait_ref = semantics.db.impl_trait(impl_.try_into().ok()?)?;
     Some(trait_ref.skip_binder().args)
+}
+
+pub fn resolve_trait_method<'db>(
+    self_type: Type<'db>,
+    trait_method: Function,
+    semantics: &Semantics<'db, RootDatabase>,
+) -> Option<Function> {
+    let trait_ = trait_method
+        .as_assoc_item(semantics.db)?
+        .container_trait(semantics.db)?;
+    semantics.resolve_trait_impl_method(self_type.clone(), trait_, trait_method, [self_type])
 }
 
 pub struct FormatPlaceholder {
