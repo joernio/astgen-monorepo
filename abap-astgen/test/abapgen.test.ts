@@ -152,6 +152,55 @@ WRITE 'x'.
         }
     })
 
+    it("should never scan hidden folders, i.e. folders whose name starts with a dot", () => {
+        const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "abapgen-tests-"))
+        const srcDir = path.join(tmpDir, "src")
+        const outDir = path.join(tmpDir, "out")
+        const files = [
+            "z_main.prog.abap",
+            "pkg/z_pkg.prog.abap",
+            ".cache/z_cache.prog.abap",
+            ".cache/deep/z_deep.prog.abap",
+            "pkg/.venv/z_venv.prog.abap",
+        ]
+        for (const file of files) {
+            fs.mkdirSync(path.dirname(path.join(srcDir, file)), {recursive: true})
+            fs.writeFileSync(path.join(srcDir, file), "REPORT z.\n")
+        }
+
+        try {
+            const result = runParser([srcDir, outDir])
+            expect(result.status).toBe(0)
+            const written = (fs.readdirSync(outDir, {recursive: true}) as string[])
+                .filter(entry => entry.endsWith(".json"))
+                .map(entry => entry.split(path.sep).join("/"))
+                .sort()
+            expect(written).toEqual(["pkg/z_pkg.prog.json", "z_main.prog.json"])
+            expect(result.stdout).not.toContain(".cache")
+            expect(result.stdout).not.toContain(".venv")
+        } finally {
+            fs.rmSync(tmpDir, {recursive: true, force: true})
+        }
+    })
+
+    it("should scan the input directory itself even if it is hidden or below a hidden folder", () => {
+        const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "abapgen-tests-"))
+        const srcDir = path.join(tmpDir, ".hidden", "src")
+        const outDir = path.join(tmpDir, "out")
+        fs.mkdirSync(path.join(srcDir, ".cache"), {recursive: true})
+        fs.writeFileSync(path.join(srcDir, "z_main.prog.abap"), "REPORT z_main.\n")
+        fs.writeFileSync(path.join(srcDir, ".cache", "z_cache.prog.abap"), "REPORT z_cache.\n")
+
+        try {
+            const result = runParser([srcDir, outDir])
+            expect(result.status).toBe(0)
+            expect(fs.existsSync(path.join(outDir, "z_main.prog.json"))).toBe(true)
+            expect(fs.existsSync(path.join(outDir, ".cache"))).toBe(false)
+        } finally {
+            fs.rmSync(tmpDir, {recursive: true, force: true})
+        }
+    })
+
     it("should accept a single .abap file as input (not just a directory)", () => {
         const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "abapgen-tests-"))
         const outDir = path.join(tmpDir, "out")

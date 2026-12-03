@@ -142,5 +142,9 @@ fn should_collect_file(config: &RustAstGenConfig, vfs_path: &VfsPath) -> bool {
         .filter(|p| dunce::simplified(p.as_ref()).starts_with(&config.input_dir_full_path))
         .is_some();
 
-    is_rust_file && is_inside_input_dir
+    let is_in_hidden_folder = vfs_path
+        .filter(|p| config.is_in_hidden_folder(p.as_ref()))
+        .is_some();
+
+    is_rust_file && is_inside_input_dir && !is_in_hidden_folder
 }

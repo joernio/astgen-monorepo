@@ -38,6 +38,8 @@ Options:
 
 One `.json` file is produced per `.rs` source file, mirroring the input directory structure.
 
+Files below folders whose name starts with a dot (`.cache`, `.git`, `.venv`, ...) are never processed, not even if they belong to a crate, e.g., as a path dependency. The input directory itself may be hidden.
+
 By default, the host target and the workspace crate's default features are used. Use `--target` to analyze platform-specific stdlib code (e.g. Windows-only modules), and `--features` to activate feature-gated items in the workspace crate.
 
 Set `RUST_LOG=info` (or `debug`/`trace`) for progress output.

@@ -50,6 +50,8 @@ bun src/parse-abap.ts <input-dir> <output-dir>
 
 Each parsed file produces `<output-dir>/<filename>.json`. The process prints one `OK <path>` or `ERR <path>` line per input file.
 
+Folders whose name starts with a dot (`.cache`, `.git`, `.venv`, ...) are never scanned. The input directory itself is scanned even if its name starts with a dot.
+
 ## Supported platforms
 
 | OS      | Architecture | Binary                   |
