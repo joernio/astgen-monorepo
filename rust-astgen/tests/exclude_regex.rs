@@ -94,7 +94,11 @@ fn skips_everything_below_a_matching_folder() {
     let root = TempDir::with_prefix("rust_ast_gen_exclude_regex_").unwrap();
     write_project(root.path());
 
-    let files = generated_files(root.path(), &root.child("out"), Some("(.*/)?generated"));
+    let files = generated_files(
+        root.path(),
+        &root.child("out"),
+        Some(r"(.*[/\\])?generated"),
+    );
 
     assert_eq!(
         files,
@@ -107,7 +111,7 @@ fn skips_a_matching_file() {
     let root = TempDir::with_prefix("rust_ast_gen_exclude_regex_").unwrap();
     write_project(root.path());
 
-    let files = generated_files(root.path(), &root.child("out"), Some(r"src/b\.rs"));
+    let files = generated_files(root.path(), &root.child("out"), Some(r"src[/\\]b\.rs"));
 
     assert_eq!(
         files,
