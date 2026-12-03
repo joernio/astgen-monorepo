@@ -1,5 +1,5 @@
 use anyhow::{Context, Result, bail};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 pub struct RustAstGenConfig {
     pub(crate) input_dir_full_path: PathBuf,
@@ -78,6 +78,27 @@ impl RustAstGenConfig {
             })
     }
 
+    /// Whether `file_path` is below a hidden folder, i.e., a folder whose name starts with a dot (`.cache`, `.git`,
+    /// `.venv`, ...), between the input directory and the file. Such folders hold caches and tool state, never the
+    /// sources of the project, and can be huge. The input directory itself, and the folders above it, do not count:
+    /// pointing the input to a hidden folder explicitly is the way to scan it.
+    pub(crate) fn is_in_hidden_folder(&self, file_path: &Path) -> bool {
+        let Ok(relative_path) =
+            dunce::simplified(file_path).strip_prefix(&self.input_dir_full_path)
+        else {
+            return false;
+        };
+
+        relative_path
+            .parent()
+            .into_iter()
+            .flat_map(Path::components)
+            .any(|component| match component {
+                Component::Normal(name) => name.to_string_lossy().starts_with('.'),
+                _ => false,
+            })
+    }
+
     pub(crate) fn make_output_path_for_input_file(
         &self,
         input_file_path: &Path,
@@ -96,6 +117,34 @@ impl RustAstGenConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[cfg(unix)]
+    fn test_is_in_hidden_folder() -> Result<()> {
+        let config = RustAstGenConfig::new(
+            PathBuf::from("/home/user/.project"),
+            PathBuf::from("/output"),
+            1,
+            true,
+            false,
+            None,
+            vec![],
+            false,
+            false,
+            true,
+        )?;
+
+        assert!(!config.is_in_hidden_folder(Path::new("/home/user/.project/main.rs")));
+        assert!(!config.is_in_hidden_folder(Path::new("/home/user/.project/src/main.rs")));
+        assert!(!config.is_in_hidden_folder(Path::new("/home/user/.project/src/.hidden.rs")));
+        assert!(config.is_in_hidden_folder(Path::new("/home/user/.project/.cache/lib.rs")));
+        assert!(
+            config.is_in_hidden_folder(Path::new("/home/user/.project/src/.cache/deep/lib.rs"))
+        );
+        assert!(!config.is_in_hidden_folder(Path::new("/home/user/.other/.cache/lib.rs")));
+
+        Ok(())
+    }
 
     #[test]
     #[cfg(unix)]
