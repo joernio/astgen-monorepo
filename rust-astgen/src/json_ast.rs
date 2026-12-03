@@ -4,7 +4,7 @@ use crate::adjustments::{self, Adjustment};
 use crate::format_args::{self, ImplicitFormatArg};
 use crate::json_gen::syntax_kind_to_json_name;
 use joern_fmt::{
-    ctor_type_full_names, fn_traits, implemented_traits, is_path, method_full_names,
+    ctor_type_full_names, fn_traits, for_exprs, implemented_traits, is_path, method_full_names,
     owner_full_names, supertraits, total_elements, type_full_names,
 };
 use log::warn;
@@ -85,6 +85,18 @@ pub(crate) struct RustAstGenJsonNode {
     // Only applicable when node_kind is CallExpr.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) fn_trait: Option<String>,
+    // Only applicable when node_kind is ForExpr.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) for_expr_into_iter_method_full_name: Option<String>,
+    // Only applicable when node_kind is ForExpr.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) for_expr_iterator_type_full_name: Option<String>,
+    // Only applicable when node_kind is ForExpr.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) for_expr_next_method_full_name: Option<String>,
+    // Only applicable when node_kind is ForExpr.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) for_expr_item_type_full_name: Option<String>,
     pub(crate) children: Vec<RustAstGenJsonNode>,
 }
 
@@ -226,6 +238,30 @@ impl RustAstGenJsonNode {
                 _ => None,
             }
         };
+        let for_expr_into_iter_method_full_name = match_ast! {
+            match node {
+                ast::ForExpr(it) => for_exprs::into_iter_method_full_name(&it, semantics),
+                _ => None,
+            }
+        };
+        let for_expr_iterator_type_full_name = match_ast! {
+            match node {
+                ast::ForExpr(it) => for_exprs::iterator_type_full_name(&it, semantics),
+                _ => None,
+            }
+        };
+        let for_expr_next_method_full_name = match_ast! {
+            match node {
+                ast::ForExpr(it) => for_exprs::next_method_full_name(&it, semantics),
+                _ => None,
+            }
+        };
+        let for_expr_item_type_full_name = match_ast! {
+            match node {
+                ast::ForExpr(it) => for_exprs::item_type_full_name(&it, semantics),
+                _ => None,
+            }
+        };
         let implicit_format_args = match_ast! {
             match node {
                 ast::FormatArgsExpr(it) => format_args::implicit_format_args(&it, semantics),
@@ -309,6 +345,10 @@ impl RustAstGenJsonNode {
             is_path,
             total_elements,
             fn_trait,
+            for_expr_into_iter_method_full_name,
+            for_expr_iterator_type_full_name,
+            for_expr_next_method_full_name,
+            for_expr_item_type_full_name,
             children,
         }
     }
@@ -341,6 +381,10 @@ impl RustAstGenJsonNode {
             is_path: None,
             total_elements: None,
             fn_trait: None,
+            for_expr_into_iter_method_full_name: None,
+            for_expr_iterator_type_full_name: None,
+            for_expr_next_method_full_name: None,
+            for_expr_item_type_full_name: None,
         }
     }
 
@@ -382,6 +426,10 @@ impl RustAstGenJsonNode {
             is_path: None,
             total_elements: None,
             fn_trait: None,
+            for_expr_into_iter_method_full_name: None,
+            for_expr_iterator_type_full_name: None,
+            for_expr_next_method_full_name: None,
+            for_expr_item_type_full_name: None,
             children,
         }
     }

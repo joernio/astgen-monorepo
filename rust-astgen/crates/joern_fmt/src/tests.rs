@@ -2,6 +2,7 @@ mod bin_expr;
 mod call_expr;
 mod enum_decl;
 mod fn_decl;
+mod for_expr;
 mod ident_pat;
 mod impl_decl;
 mod literal;
@@ -17,7 +18,7 @@ mod tuple_pat;
 mod type_alias;
 
 use crate::{
-    ctor_type_full_names, fn_traits, implemented_traits, is_path, method_full_names,
+    ctor_type_full_names, fn_traits, for_exprs, implemented_traits, is_path, method_full_names,
     owner_full_names, supertraits, total_elements, type_full_names,
 };
 use ra_ap_hir::{Semantics, attach_db};
@@ -295,6 +296,42 @@ fn check_call_fn_trait(ra_fixture: &str, expected: Option<&str>) {
     check(
         ra_fixture,
         fn_traits::for_call_expr,
+        expected.map(str::to_owned),
+    );
+}
+
+#[track_caller]
+fn check_for_into_iter_method_full_name(ra_fixture: &str, expected: Option<&str>) {
+    check(
+        ra_fixture,
+        for_exprs::into_iter_method_full_name,
+        expected.map(str::to_owned),
+    );
+}
+
+#[track_caller]
+fn check_for_iterator_type_full_name(ra_fixture: &str, expected: Option<&str>) {
+    check(
+        ra_fixture,
+        for_exprs::iterator_type_full_name,
+        expected.map(str::to_owned),
+    );
+}
+
+#[track_caller]
+fn check_for_next_method_full_name(ra_fixture: &str, expected: Option<&str>) {
+    check(
+        ra_fixture,
+        for_exprs::next_method_full_name,
+        expected.map(str::to_owned),
+    );
+}
+
+#[track_caller]
+fn check_for_item_type_full_name(ra_fixture: &str, expected: Option<&str>) {
+    check(
+        ra_fixture,
+        for_exprs::item_type_full_name,
         expected.map(str::to_owned),
     );
 }

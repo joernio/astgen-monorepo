@@ -177,8 +177,9 @@ fn emit_base_node_and_token_traits(
 ) -> Result<(), Error> {
     // TODO: methodFullName, typeFullName, macroExpansion, text, adjustments, hasSelfReceiver,
     //  implementedTraits, supertraits, formatSpec, ctorTypeFullName, ownerFullName, isPath,
-    //  totalElements and fnTrait should not come built-in but rather from ScalaAstGenConfig, as
-    //  they don't make sense in any other context.
+    //  totalElements, fnTrait, forExprIntoIterMethodFullName, forExprIteratorTypeFullName,
+    //  forExprNextMethodFullName and forExprItemTypeFullName should not come built-in but rather
+    //  from ScalaAstGenConfig, as they don't make sense in any other context.
     write!(
         out,
         concat!(
@@ -208,6 +209,10 @@ fn emit_base_node_and_token_traits(
             "    def isPath: Option[Boolean] = json.obj.get(\"isPath\").map(_.bool)\n",
             "    def totalElements: Option[Int] = json.obj.get(\"totalElements\").map(_.num.toInt)\n",
             "    def fnTrait: Option[String] = json.obj.get(\"fnTrait\").flatMap(_.strOpt)\n",
+            "    def forExprIntoIterMethodFullName: Option[String] = json.obj.get(\"forExprIntoIterMethodFullName\").flatMap(_.strOpt)\n",
+            "    def forExprIteratorTypeFullName: Option[String] = json.obj.get(\"forExprIteratorTypeFullName\").flatMap(_.strOpt)\n",
+            "    def forExprNextMethodFullName: Option[String] = json.obj.get(\"forExprNextMethodFullName\").flatMap(_.strOpt)\n",
+            "    def forExprItemTypeFullName: Option[String] = json.obj.get(\"forExprItemTypeFullName\").flatMap(_.strOpt)\n",
             "  }}\n",
             "\n",
             "  sealed trait {token_base} extends {node_base}\n"
@@ -636,6 +641,10 @@ object ExampleAst {
     def isPath: Option[Boolean] = json.obj.get("isPath").map(_.bool)
     def totalElements: Option[Int] = json.obj.get("totalElements").map(_.num.toInt)
     def fnTrait: Option[String] = json.obj.get("fnTrait").flatMap(_.strOpt)
+    def forExprIntoIterMethodFullName: Option[String] = json.obj.get("forExprIntoIterMethodFullName").flatMap(_.strOpt)
+    def forExprIteratorTypeFullName: Option[String] = json.obj.get("forExprIteratorTypeFullName").flatMap(_.strOpt)
+    def forExprNextMethodFullName: Option[String] = json.obj.get("forExprNextMethodFullName").flatMap(_.strOpt)
+    def forExprItemTypeFullName: Option[String] = json.obj.get("forExprItemTypeFullName").flatMap(_.strOpt)
   }
 
   sealed trait AstToken extends AstNode
@@ -757,6 +766,10 @@ object ExampleAst {
     def isPath: Option[Boolean] = json.obj.get("isPath").map(_.bool)
     def totalElements: Option[Int] = json.obj.get("totalElements").map(_.num.toInt)
     def fnTrait: Option[String] = json.obj.get("fnTrait").flatMap(_.strOpt)
+    def forExprIntoIterMethodFullName: Option[String] = json.obj.get("forExprIntoIterMethodFullName").flatMap(_.strOpt)
+    def forExprIteratorTypeFullName: Option[String] = json.obj.get("forExprIteratorTypeFullName").flatMap(_.strOpt)
+    def forExprNextMethodFullName: Option[String] = json.obj.get("forExprNextMethodFullName").flatMap(_.strOpt)
+    def forExprItemTypeFullName: Option[String] = json.obj.get("forExprItemTypeFullName").flatMap(_.strOpt)
   }
 
   sealed trait AstToken extends AstNode
