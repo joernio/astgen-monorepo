@@ -46,9 +46,14 @@ bun run test
 ./abapgen-macos-arm64 <input-dir> <output-dir>
 # or
 bun src/parse-abap.ts <input-dir> <output-dir>
+
+# skip files and folders, here everything below a `generated` folder
+./abapgen-macos-arm64 --exclude-regex '(.*[/\\])?generated' <input-dir> <output-dir>
 ```
 
 Each parsed file produces `<output-dir>/<filename>.json`. The process prints one `OK <path>` or `ERR <path>` line per input file.
+
+`--exclude-regex <regex>` skips every file and folder whose path relative to the input directory is matched **fully** by the regex (JavaScript syntax, case-sensitive). The path uses the separator of the operating system, so use `[/\\]` to be portable. A folder that matches is not entered. The regex is not applied to a single file given as input, and the empty regex excludes nothing. An invalid regex is an error.
 
 Folders whose name starts with a dot (`.cache`, `.git`, `.venv`, ...) are never scanned. The input directory itself is scanned even if its name starts with a dot.
 
