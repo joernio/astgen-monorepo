@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// Usage: parse-abap.ts <input-dir> <output-dir>
+// Usage: parse-abap.ts [--exclude-regex <regex>] <input-dir> <output-dir>
 // Dumps raw @abaplint/core statements as JSON. All interpretation happens
 // downstream (e.g. in AbapJsonParser.scala in the joern abap2cpg frontend).
 
@@ -7,11 +7,51 @@ import * as fs from "node:fs"
 import * as path from "node:path"
 import {ABAPFile, ABAPObject, MemoryFile, Registry} from "@abaplint/core"
 
-const [, , inputArg, outputDir] = process.argv
-if (!inputArg || !outputDir) {
-    process.stderr.write("Usage: parse-abap.ts <input-dir> <output-dir>\n")
+const USAGE = "Usage: parse-abap.ts [--exclude-regex <regex>] <input-dir> <output-dir>\n"
+
+// Command line: `--exclude-regex <regex>` (or `--exclude-regex=<regex>`) and the two positional arguments.
+function parseArgs(args: string[]): {positional: string[]; excludeRegex?: string} {
+    const positional: string[] = []
+    let excludeRegex: string | undefined
+    for (let i = 0; i < args.length; i++) {
+        const arg = args[i]
+        if (arg === "--exclude-regex") {
+            excludeRegex = args[++i]
+            if (excludeRegex === undefined) {
+                process.stderr.write(`--exclude-regex needs a value\n${USAGE}`)
+                process.exit(1)
+            }
+        } else if (arg.startsWith("--exclude-regex=")) {
+            excludeRegex = arg.slice("--exclude-regex=".length)
+        } else {
+            positional.push(arg)
+        }
+    }
+    return {positional, excludeRegex}
+}
+
+const {positional, excludeRegex} = parseArgs(process.argv.slice(2))
+const [inputArg, outputDir] = positional
+if (!inputArg || !outputDir || positional.length !== 2) {
+    process.stderr.write(USAGE)
     process.exit(1)
 }
+
+// A path is excluded if the regex matches the whole path relative to the input directory, with the separator of the
+// operating system (so write `[/\\]` to be portable). A directory that matches is not entered. An empty regex excludes
+// nothing.
+function compileExclude(regex: string | undefined): (relPath: string) => boolean {
+    if (!regex) return () => false
+    try {
+        const whole = new RegExp(`^(?:${regex})$`)
+        return relPath => whole.test(relPath)
+    } catch (e) {
+        process.stderr.write(`Invalid --exclude-regex '${regex}': ${(e as Error).message}\n`)
+        process.exit(1)
+    }
+}
+
+const isExcluded = compileExclude(excludeRegex)
 
 fs.mkdirSync(outputDir, {recursive: true})
 
@@ -26,6 +66,9 @@ function* walkAbap(dir: string, relPrefix = ""): Generator<[string, string]> {
     for (const entry of fs.readdirSync(dir, {withFileTypes: true})) {
         const abs = path.join(dir, entry.name)
         const rel = relPrefix ? path.join(relPrefix, entry.name) : entry.name
+        if (isExcluded(rel)) {
+            continue
+        }
         if (entry.isDirectory()) {
             if (!isHiddenDirectory(entry.name)) yield* walkAbap(abs, rel)
         } else if (entry.isFile() && entry.name.endsWith(".abap")) {

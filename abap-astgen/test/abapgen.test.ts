@@ -201,6 +201,69 @@ WRITE 'x'.
         }
     })
 
+    describe("--exclude-regex", () => {
+        const files = ["z_main.prog.abap", "pkg/z_pkg.prog.abap", "gen/z_gen.prog.abap", "gen/deep/z_deep.prog.abap"]
+
+        function jsonOutputs(extraArgs: string[]): {status: number | null; stderr: string; written: string[]} {
+            const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "abapgen-tests-"))
+            const srcDir = path.join(tmpDir, "src")
+            const outDir = path.join(tmpDir, "out")
+            for (const file of files) {
+                fs.mkdirSync(path.dirname(path.join(srcDir, file)), {recursive: true})
+                fs.writeFileSync(path.join(srcDir, file), "REPORT z.\n")
+            }
+            try {
+                const result = runParser([...extraArgs, srcDir, outDir])
+                const written = fs.existsSync(outDir)
+                    ? (fs.readdirSync(outDir, {recursive: true}) as string[])
+                          .filter(entry => entry.endsWith(".json"))
+                          .map(entry => entry.split(path.sep).join("/"))
+                          .sort()
+                    : []
+                return {status: result.status, stderr: result.stderr, written}
+            } finally {
+                fs.rmSync(tmpDir, {recursive: true, force: true})
+            }
+        }
+
+        const all = ["gen/deep/z_deep.prog.json", "gen/z_gen.prog.json", "pkg/z_pkg.prog.json", "z_main.prog.json"]
+
+        it("should exclude a file whose relative path fully matches", () => {
+            const {status, written} = jsonOutputs(["--exclude-regex", "z_main\\.prog\\.abap"])
+            expect(status).toBe(0)
+            expect(written).toEqual(all.filter(file => file !== "z_main.prog.json"))
+        })
+
+        it("should exclude everything below a directory whose relative path fully matches", () => {
+            const {status, written} = jsonOutputs(["--exclude-regex", "gen"])
+            expect(status).toBe(0)
+            expect(written).toEqual(["pkg/z_pkg.prog.json", "z_main.prog.json"])
+        })
+
+        it("should accept the --exclude-regex=<regex> form", () => {
+            const {written} = jsonOutputs(["--exclude-regex=gen"])
+            expect(written).toEqual(["pkg/z_pkg.prog.json", "z_main.prog.json"])
+        })
+
+        it("should not exclude anything if the regex only matches a part of the path or is empty", () => {
+            expect(jsonOutputs(["--exclude-regex", "ge"]).written).toEqual(all)
+            expect(jsonOutputs(["--exclude-regex", "z_main"]).written).toEqual(all)
+            expect(jsonOutputs(["--exclude-regex", ""]).written).toEqual(all)
+        })
+
+        it("should exit non-zero if the regex is invalid", () => {
+            const {status, stderr, written} = jsonOutputs(["--exclude-regex", "(unclosed"])
+            expect(status).not.toBe(0)
+            expect(stderr).toContain("Invalid --exclude-regex")
+            expect(written).toEqual([])
+        })
+
+        it("should exit non-zero if the regex is missing", () => {
+            const result = runParser(["--exclude-regex"])
+            expect(result.status).not.toBe(0)
+        })
+    })
+
     it("should accept a single .abap file as input (not just a directory)", () => {
         const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "abapgen-tests-"))
         const outDir = path.join(tmpDir, "out")
