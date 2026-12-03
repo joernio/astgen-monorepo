@@ -15,12 +15,19 @@ if (!inputArg || !outputDir) {
 
 fs.mkdirSync(outputDir, {recursive: true})
 
+// Hidden folders (".cache", ".git", ".venv", ...) hold caches and tool state, never the sources of the project, and
+// can be huge. They are never entered, wherever they are below the input directory. The input directory itself is
+// scanned even if it is hidden.
+function isHiddenDirectory(name: string): boolean {
+    return name.startsWith(".")
+}
+
 function* walkAbap(dir: string, relPrefix = ""): Generator<[string, string]> {
     for (const entry of fs.readdirSync(dir, {withFileTypes: true})) {
         const abs = path.join(dir, entry.name)
         const rel = relPrefix ? path.join(relPrefix, entry.name) : entry.name
         if (entry.isDirectory()) {
-            yield* walkAbap(abs, rel)
+            if (!isHiddenDirectory(entry.name)) yield* walkAbap(abs, rel)
         } else if (entry.isFile() && entry.name.endsWith(".abap")) {
             yield [abs, rel]
         }
