@@ -55,10 +55,10 @@ pub(crate) fn adjustments_for_expr(
     Some(adjustments)
 }
 
-fn convert_adjustment(
-    step: &ra_ap_hir::Adjustment,
+fn convert_adjustment<'db>(
+    step: &ra_ap_hir::Adjustment<'db>,
     module: Module,
-    semantics: &Semantics<RootDatabase>,
+    semantics: &Semantics<'db, RootDatabase>,
 ) -> Option<Adjustment> {
     let source = type_formatter::format_type(&step.source, module, semantics)?;
     let target = type_formatter::format_type(&step.target, module, semantics)?;

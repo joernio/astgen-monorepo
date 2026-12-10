@@ -234,10 +234,10 @@ fn resolve_const_param_name(
     }
 }
 
-fn format_node_type_full_name(
-    typ: Type,
+fn format_node_type_full_name<'db>(
+    typ: Type<'db>,
     node: &SyntaxNode,
-    semantics: &Semantics<RootDatabase>,
+    semantics: &Semantics<'db, RootDatabase>,
 ) -> Option<String> {
     let module = semantics.scope(node)?.module();
     type_formatter::format_type(&typ, module, semantics)

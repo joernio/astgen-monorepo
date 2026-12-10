@@ -16,10 +16,10 @@ use ra_ap_ide_db::RootDatabase;
 use ra_ap_ide_db::famous_defs::FamousDefs;
 use ra_ap_syntax::ast;
 
-pub fn format_type(
-    typ: &Type,
+pub fn format_type<'db>(
+    typ: &Type<'db>,
     module: Module,
-    semantics: &Semantics<RootDatabase>,
+    semantics: &Semantics<'db, RootDatabase>,
 ) -> Option<String> {
     TypeFormatter::new(module, semantics).format(typ)
 }
@@ -67,7 +67,7 @@ impl<'a, 'db> TypeFormatter<'a, 'db> {
         }
     }
 
-    fn format(&self, typ: &Type) -> Option<String> {
+    fn format(&self, typ: &Type<'db>) -> Option<String> {
         if typ.is_unknown() {
             return None;
         }
@@ -114,7 +114,7 @@ impl<'a, 'db> TypeFormatter<'a, 'db> {
         format_generic_module_def_full_name(trait_, self.semantics)
     }
 
-    fn format_reference(&self, inner: &Type, mutability: Mutability) -> Option<String> {
+    fn format_reference(&self, inner: &Type<'db>, mutability: Mutability) -> Option<String> {
         let prefix = match mutability {
             Mutability::Shared => "&",
             Mutability::Mut => "&mut ",
@@ -122,7 +122,12 @@ impl<'a, 'db> TypeFormatter<'a, 'db> {
         Some(format!("{prefix}{}", self.format(inner)?))
     }
 
-    fn format_adt(&self, adt: Adt, hir_args: Vec<Option<Type>>, typ: &Type) -> Option<String> {
+    fn format_adt(
+        &self,
+        adt: Adt,
+        hir_args: Vec<Option<Type<'db>>>,
+        typ: &Type<'db>,
+    ) -> Option<String> {
         let base = format_module_def_full_name(ModuleDef::from(adt), self.semantics)?;
         let generic_args = typ
             .generic_parameters(self.semantics.db, self.display_target)
@@ -136,7 +141,7 @@ impl<'a, 'db> TypeFormatter<'a, 'db> {
         Some(format_name_with_generic_args(base, generic_args))
     }
 
-    fn format_tuple(&self, fields: Vec<Type>) -> Option<String> {
+    fn format_tuple(&self, fields: Vec<Type<'db>>) -> Option<String> {
         let parts = fields
             .into_iter()
             .map(|t| self.format(&t))
@@ -148,15 +153,15 @@ impl<'a, 'db> TypeFormatter<'a, 'db> {
         })
     }
 
-    fn format_array(&self, inner: &Type, len: usize) -> Option<String> {
+    fn format_array(&self, inner: &Type<'db>, len: usize) -> Option<String> {
         Some(format!("[{}; {len}]", self.format(inner)?))
     }
 
-    fn format_slice(&self, inner: &Type) -> Option<String> {
+    fn format_slice(&self, inner: &Type<'db>) -> Option<String> {
         Some(format!("[{}]", self.format(inner)?))
     }
 
-    fn format_raw_ptr(&self, inner: &Type, mutability: Mutability) -> Option<String> {
+    fn format_raw_ptr(&self, inner: &Type<'db>, mutability: Mutability) -> Option<String> {
         let prefix = match mutability {
             Mutability::Shared => "*const",
             Mutability::Mut => "*mut",
@@ -164,24 +169,28 @@ impl<'a, 'db> TypeFormatter<'a, 'db> {
         Some(format!("{prefix} {}", self.format(inner)?))
     }
 
-    fn format_fn(&self, callable: Callable) -> Option<String> {
+    fn format_fn(&self, callable: Callable<'db>) -> Option<String> {
         let params = callable
-            .params()
+            .params(self.semantics.db)
             .into_iter()
             .map(|p| self.format(p.ty()))
             .collect::<Option<Vec<_>>>()?;
-        let ret = self.format(&callable.return_type())?;
+        let ret = self.format(&callable.return_type(self.semantics.db))?;
         Some(format!("fn({}) -> {ret}", params.join(", ")))
     }
 
-    fn format_impl_trait(&self, typ: &Type, traits: impl Iterator<Item = Trait>) -> Option<String> {
+    fn format_impl_trait(
+        &self,
+        typ: &Type<'db>,
+        traits: impl Iterator<Item = Trait>,
+    ) -> Option<String> {
         let bounds = traits
             .map(|trait_| self.format_trait_bound(typ, trait_))
             .collect::<Option<Vec<_>>>()?;
         Some(format!("impl {}", bounds.join(" + ")))
     }
 
-    fn format_trait_bound(&self, typ: &Type, trait_: Trait) -> Option<String> {
+    fn format_trait_bound(&self, typ: &Type<'db>, trait_: Trait) -> Option<String> {
         let base = format_module_def_full_name(ModuleDef::from(trait_), self.semantics)?;
         let bindings = trait_
             .items(self.semantics.db)
@@ -202,7 +211,7 @@ impl<'a, 'db> TypeFormatter<'a, 'db> {
         Some(format_name_with_generic_args(base, bindings))
     }
 
-    fn format_dyn_trait(&self, typ: &Type, principal: Trait) -> Option<String> {
+    fn format_dyn_trait(&self, typ: &Type<'db>, principal: Trait) -> Option<String> {
         let mut bounds = vec![self.format_trait_bound(typ, principal)?];
         bounds.extend(self.format_auto_trait_bounds(typ));
         Some(format!("dyn {}", bounds.join(" + ")))
