@@ -15,7 +15,8 @@ pub fn is_include_target(
     semantics: &Semantics<RootDatabase>,
 ) -> bool {
     ra_ap_hir_def::include_macro_invoc(semantics.db, target_crate.base())
-        .iter()
+        .values()
+        .flatten()
         .any(|(_, included_file_id)| included_file_id.file_id(semantics.db) == file_id)
 }
 
