@@ -21,7 +21,7 @@ Checklist
 - [ ] The PR title starts with the tool directory in square brackets: `[javascript-astgen] Fix TSTypeCastExpression`.
       Use `[ci]` for workflow and CI configuration changes, `[docs]` for documentation, and
       `[astgen-regression]` for the regression framework. Repeat the prefix for changes to two tools:
-      `[abap-astgen][javascript-astgen] Bump Bun to 1.4.3`.
+      `[abap-astgen][javascript-astgen] Bump Bun to 1.5.0`.
 - [ ] The description says what changed and why, and links the related issue. Do not leave it empty.
 - [ ] If the JSON output changes, the description says how (new, renamed or removed keys) and whether Joern needs a
       matching change.
