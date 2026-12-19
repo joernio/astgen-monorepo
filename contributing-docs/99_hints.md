@@ -9,7 +9,7 @@ Random tidbits
   crates. Later builds are incremental.
 - `bun run test` and `bun check` are different things: tests versus type check. Run both. `bun check` needs
   `bun install` first.
-- `bun run binary` cross-compiles six binaries and takes a while. For development run the sources:
+- `bun run binary` builds the binary for your own platform only (`aot` cannot cross-compile). For development run the sources:
   `bun src/astgen.ts`.
 - Build output is git-ignored: `.build/`, `target/`, `node_modules/`, `build/`, `release/`, `vendor/`, and the
   renamed binaries (`astgen-linux`, `SwiftAstGen-mac`, ...). Still, do not `git add -A` blindly, check `git status`.

@@ -40,75 +40,81 @@ jobs:
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.5.0
-      - name: Install ldid
-        uses: MOZGIII/install-ldid-action@d5ab465f3a66a4d60a59882b935eb30e18e8d043 # v1
-        with:
-          tag: v2.1.5-procursus7
       - name: Install dependencies
         run: bun install --frozen-lockfile
       - name: Type check
         run: bun check
       - name: Test
         run: bun run test
-      - name: Create binaries
+
+  binaries:
+    needs: build
+    name: Binary ${{ matrix.asset }}
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: javascript-astgen
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            built: astgen-linux-x64
+            asset: astgen-linux
+          - os: ubuntu-24.04-arm
+            built: astgen-linux-arm64
+            asset: astgen-linux-arm
+          - os: macos-15-intel
+            built: astgen-macos-x64
+            asset: astgen-macos
+          - os: macos-latest
+            built: astgen-macos-arm64
+            asset: astgen-macos-arm
+          - os: windows-latest
+            built: astgen-win-x64.exe
+            asset: astgen-win.exe
+          - os: windows-11-arm
+            built: astgen-win-arm64.exe
+            asset: astgen-win-arm.exe
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: '0'
+      - name: Install Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.5.0
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      # Binaries are compiled ahead of time, which needs a build machine that matches the target.
+      - name: Create binary
         run: bun run binary
-      - name: Sign macOS binaries (ad-hoc)
-        run: |
-          ldid -S astgen-macos-x64
-          ldid -S astgen-macos-arm64
+      - name: Sign macOS binary (ad-hoc)
+        if: runner.os == 'macOS'
+        run: codesign --force --sign - ${{ matrix.built }}
       - name: Rename
+        run: mv ${{ matrix.built }} ${{ matrix.asset }}
+      - name: Smoke test
         run: |
-          mv astgen-linux-x64 astgen-linux
-          mv astgen-linux-arm64 astgen-linux-arm
-          mv astgen-macos-x64 astgen-macos
-          mv astgen-macos-arm64 astgen-macos-arm
-          mv astgen-win-x64.exe astgen-win.exe
-          mv astgen-win-arm64.exe astgen-win-arm.exe
-      - name: Print size and version
-        run: |
-          ls -lh ./astgen*
-          ASTGEN_VERSION=$(./astgen-linux --version)
-          echo "ASTGEN_VERSION=$ASTGEN_VERSION" >> $GITHUB_ENV
-          echo "astgen version is: $ASTGEN_VERSION"
+          mkdir smoke
+          echo 'const x: number = 1' > smoke/a.ts
+          (cd smoke && ../${{ matrix.asset }} -t ts -o out -r)
+          test -s smoke/out/a.ts.json
+      - name: Print size
+        run: ls -lh ./astgen*
+      - name: Upload binary
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: asset-${{ matrix.asset }}
+          path: javascript-astgen/${{ matrix.asset }}
+          if-no-files-found: error
       - name: Generate BabelNodeSyntax.scala
+        if: matrix.asset == 'astgen-linux'
         run: ./astgen-linux --scala-ast-only
-      - name: Upload Windows binary
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: asset-astgen-win.exe
-          path: javascript-astgen/astgen-win.exe
-          if-no-files-found: error
-      - name: Upload Windows ARM binary
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: asset-astgen-win-arm.exe
-          path: javascript-astgen/astgen-win-arm.exe
-          if-no-files-found: error
-      - name: Upload macOS binary
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: asset-astgen-macos
-          path: javascript-astgen/astgen-macos
-          if-no-files-found: error
-      - name: Upload macOS ARM binary
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: asset-astgen-macos-arm
-          path: javascript-astgen/astgen-macos-arm
-          if-no-files-found: error
-      - name: Upload Linux binary
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: asset-astgen-linux
-          path: javascript-astgen/astgen-linux
-          if-no-files-found: error
-      - name: Upload Linux ARM binary
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: asset-astgen-linux-arm
-          path: javascript-astgen/astgen-linux-arm
-          if-no-files-found: error
       - name: Upload BabelNodeSyntax.scala
+        if: matrix.asset == 'astgen-linux'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: asset-BabelNodeSyntax.scala
@@ -116,7 +122,7 @@ jobs:
           if-no-files-found: error
 
   checksums:
-    needs: build
+    needs: binaries
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -144,7 +150,7 @@ jobs:
           path: release-artifacts/checksums/
 
   release:
-    needs: [build, checksums]
+    needs: [build, binaries, checksums]
     runs-on: ubuntu-latest
     concurrency: javascript-astgen-release
     permissions:
