@@ -11,8 +11,8 @@ what they use at the time of writing.
 
 | Tool | You need | CI uses |
 |------|----------|---------|
-| `abap-astgen` | [Bun](https://bun.sh) | Bun 1.4.3 |
-| `javascript-astgen` | Bun, plus JDK and sbt for the [Scala tests](04_tests.md) | Bun 1.4.3, Temurin JDK 21 |
+| `abap-astgen` | [Bun](https://bun.sh) | Bun 1.5.0 |
+| `javascript-astgen` | Bun, plus JDK and sbt for the [Scala tests](04_tests.md) | Bun 1.5.0, Temurin JDK 21 |
 | `dotnet-astgen` | .NET SDK | 10.x |
 | `go-astgen` | Go | 1.18 for CI (matches `go.mod`), 1.21.12 for release builds |
 | `ruby-astgen` | Ruby or JRuby, Bundler | Ruby 3.1.7, and JRuby 9.4.15.0 with JDK 21 |
@@ -57,9 +57,10 @@ Platform notes
   get portable binaries. A plain `swift build` is enough for development.
 - `ruby-astgen` runs on both MRI and JRuby, and CI tests both. If you switch between them, delete `vendor/` before
   running `bundle install`, otherwise native extensions clash.
-- The binaries of `abap-astgen` and `javascript-astgen` are built with `bun run binary`, which cross-compiles for six
-  targets in one go. You do not need it for development, `bun src/astgen.ts` runs the sources directly.
-- CI ad-hoc signs the macOS binaries produced by Bun with `ldid`. You do not need that locally.
+- The binaries of `abap-astgen` and `javascript-astgen` are built with `bun run binary` for the platform you run it
+  on, with Bun's `aot` and `trim` options. `aot` cannot cross-compile, so CI builds each of the six targets on its own
+  runner. You do not need it for development, `bun src/astgen.ts` runs the sources directly.
+- CI ad-hoc signs the macOS binaries produced by Bun with `codesign`. You do not need that locally.
 
 Running an astgen from source
 -----------------------------

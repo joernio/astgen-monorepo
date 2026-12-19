@@ -47,76 +47,80 @@ jobs:
       - name: Install Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
-      - name: Install ldid
-        uses: MOZGIII/install-ldid-action@d5ab465f3a66a4d60a59882b935eb30e18e8d043 # v1
-        with:
-          tag: v2.1.5-procursus7
+          bun-version: 1.5.0
       - name: Install dependencies
         run: bun install --frozen-lockfile
       - name: Type check
         run: bun check
       - name: Test
         run: bun run test
-      - name: Create binaries
+
+  binaries:
+    needs: build
+    name: Binary ${{ matrix.asset }}
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: abap-astgen
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            built: abapgen-linux-x64
+            asset: abapgen-linux
+          - os: ubuntu-24.04-arm
+            built: abapgen-linux-arm64
+            asset: abapgen-linux-arm
+          - os: macos-15-intel
+            built: abapgen-macos-x64
+            asset: abapgen-macos
+          - os: macos-latest
+            built: abapgen-macos-arm64
+            asset: abapgen-macos-arm
+          - os: windows-latest
+            built: abapgen-win-x64.exe
+            asset: abapgen-win.exe
+          - os: windows-11-arm
+            built: abapgen-win-arm64.exe
+            asset: abapgen-win-arm.exe
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: '0'
+      - name: Install Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.5.0
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      # Binaries are compiled ahead of time, which needs a build machine that matches the target.
+      - name: Create binary
         run: bun run binary
-      - name: Sign macOS binaries (ad-hoc)
-        run: |
-          ldid -S abapgen-macos-x64
-          ldid -S abapgen-macos-arm64
+      - name: Sign macOS binary (ad-hoc)
+        if: runner.os == 'macOS'
+        run: codesign --force --sign - ${{ matrix.built }}
       - name: Rename
+        run: mv ${{ matrix.built }} ${{ matrix.asset }}
+      - name: Smoke test
         run: |
-          mv abapgen-linux-x64 abapgen-linux
-          mv abapgen-linux-arm64 abapgen-linux-arm
-          mv abapgen-macos-x64 abapgen-macos
-          mv abapgen-macos-arm64 abapgen-macos-arm
-          mv abapgen-win-x64.exe abapgen-win.exe
-          mv abapgen-win-arm64.exe abapgen-win-arm.exe
-      - name: Print size and version
-        run: |
-          ls -lh ./abapgen*
-          ABAPGEN_VERSION=$(bun -p "require('./package.json').version")
-          echo "ABAPGEN_VERSION=$ABAPGEN_VERSION" >> $GITHUB_ENV
-          echo "abapgen version is: $ABAPGEN_VERSION"
-      - name: Upload Windows binary
+          mkdir smoke
+          printf "REPORT zdemo.\nWRITE 'hi'.\n" > smoke/zdemo.prog.abap
+          ./${{ matrix.asset }} smoke smoke-out
+          test -s smoke-out/zdemo.prog.json
+      - name: Print size
+        run: ls -lh ./abapgen*
+      - name: Upload binary
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: asset-abapgen-win.exe
-          path: abap-astgen/abapgen-win.exe
-          if-no-files-found: error
-      - name: Upload Windows ARM binary
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: asset-abapgen-win-arm.exe
-          path: abap-astgen/abapgen-win-arm.exe
-          if-no-files-found: error
-      - name: Upload macOS binary
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: asset-abapgen-macos
-          path: abap-astgen/abapgen-macos
-          if-no-files-found: error
-      - name: Upload macOS ARM binary
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: asset-abapgen-macos-arm
-          path: abap-astgen/abapgen-macos-arm
-          if-no-files-found: error
-      - name: Upload Linux binary
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: asset-abapgen-linux
-          path: abap-astgen/abapgen-linux
-          if-no-files-found: error
-      - name: Upload Linux ARM binary
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: asset-abapgen-linux-arm
-          path: abap-astgen/abapgen-linux-arm
+          name: asset-${{ matrix.asset }}
+          path: abap-astgen/${{ matrix.asset }}
           if-no-files-found: error
 
   checksums:
-    needs: build
+    needs: binaries
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -144,7 +148,7 @@ jobs:
           path: release-artifacts/checksums/
 
   release:
-    needs: [build, checksums]
+    needs: [build, binaries, checksums]
     runs-on: ubuntu-latest
     defaults:
       run:
