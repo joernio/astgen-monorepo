@@ -1,6 +1,6 @@
 import * as path from "node:path"
 
-import TscUtils, {decodePos, encodePos} from "../src/TscUtils"
+import TscUtils, {decodePos, encodePos, type TypeMap} from "../src/TscUtils"
 import * as Defaults from "../src/Defaults"
 import {FileFixture, withTmpDir, writeFiles} from "./helpers"
 
@@ -249,5 +249,65 @@ describe("typeMapForFile determinism", () => {
                 await utils.close()
             }
         })
+    })
+
+    describe("CommonJS modules", () => {
+        const util = "function a() { return 1 }\nmodule.exports = { a, b: 2 }\n"
+        const user = 'const util = require("./util")\nutil.a()\nexports.extra = 1\n'
+        const named = "exports.helper = function () { return 1 }\n"
+        const consumer = 'const named = require("./named")\n'
+
+        async function typeMaps(run: (maps: {util: TypeMap, user: TypeMap, consumer: TypeMap}, dir: string) => void): Promise<void> {
+            await withTmpDir(async (tmpDir) => {
+                writeFiles(tmpDir, [
+                    {name: "util.js", code: util},
+                    {name: "user.js", code: user},
+                    {name: "named.js", code: named},
+                    {name: "consumer.js", code: consumer},
+                ])
+                const abs = (name: string): string => path.join(tmpDir, name)
+                const utils = await TscUtils.create(["util.js", "user.js", "named.js", "consumer.js"].map(abs))
+                try {
+                    await run({
+                        util: await utils.typeMapForFile(abs("util.js")),
+                        user: await utils.typeMapForFile(abs("user.js")),
+                        consumer: await utils.typeMapForFile(abs("consumer.js")),
+                    }, tmpDir)
+                } finally {
+                    await utils.close()
+                }
+            })
+        }
+        const typeAt = (map: TypeMap, code: string, needle: string, nth = 0): string | undefined => {
+            let from = -1
+            for (let i = 0; i <= nth; i++) from = code.indexOf(needle, from + 1)
+            return map.get(encodePos(from, from + needle.length))
+        }
+
+        it("types require() of a `module.exports = {...}` module as that module", async () => {
+            await typeMaps(({user}, dir) => {
+                const expected = `typeof import("${dir.replaceAll("\\", "/")}/util")`
+                expect(typeAt(user, user_code(), 'require("./util")')).toBe(expected)
+                expect(typeAt(user, user_code(), "util", 2)).toBe(expected)
+            })
+        })
+
+        it("types exports and module.exports inside such a module as that module, but not the object literal", async () => {
+            await typeMaps(({util: map}, dir) => {
+                const expected = `typeof import("${dir.replaceAll("\\", "/")}/util")`
+                expect(typeAt(map, util, "module.exports")).toBe(expected)
+                expect(typeAt(map, util, "module.exports = { a, b: 2 }")).toBe(expected)
+                expect(typeAt(map, util, "{ a, b: 2 }")).toBe("{ a: () => number; b: number; }")
+            })
+        })
+
+        it("leaves modules that assign exports.x untouched", async () => {
+            await typeMaps(({consumer}, dir) => {
+                expect(typeAt(consumer, consumer_code(), 'require("./named")')).toBe(`typeof import("${dir.replaceAll("\\", "/")}/named")`)
+            })
+        })
+
+        function user_code(): string { return user }
+        function consumer_code(): string { return consumer }
     })
 })

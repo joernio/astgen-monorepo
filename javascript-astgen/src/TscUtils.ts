@@ -1,9 +1,12 @@
 import * as Defaults from "./Defaults"
 import {resolveTscExe} from "./TscRuntime"
 
-import {API, SignatureKind, type Checker, type Program, type Signature, type Type} from "typescript/async"
+import {API, SignatureKind, SymbolFlags, TypeFlags, type Checker, type Program, type Signature, type Type} from "typescript/async"
 import {SyntaxKind, type Node} from "typescript/ast"
 import * as is from "typescript/ast/is"
+
+/** Source extensions that TypeScript omits from `import("...")` module specifiers. */
+const MODULE_EXTENSION = /\.[cm]?[jt]sx?$/
 
 export type TypeMap = Map<number, string>
 
@@ -49,6 +52,11 @@ export default class TscUtils {
     /** Rendered type strings by type id; ids are stable for the lifetime of the program. */
     private readonly typeStringCache = new Map<number, string | null>()
     private closed = false
+    /**
+     * Source file of the `module.exports = { ... }` object a type originates from, by type id; `null`
+     * when the type is not such an object. See {@link moduleOfType}.
+     */
+    private readonly exportsModuleCache = new Map<number, string | null>()
     /** Compiler calls that failed / succeeded; lets a file fail loudly when the compiler is gone. */
     private failures = 0
     private successes = 0
@@ -110,9 +118,18 @@ export default class TscUtils {
 
         const plainTypes = await this.typesAtLocations(plainIdx.map(i => nodes[i]))
         const uniqueTypes = new Map<number, Type>()
-        for (const t of plainTypes) if (t && !this.typeStringCache.has(t.id)) uniqueTypes.set(t.id, t)
-        await Promise.all([...uniqueTypes.values()].map(t => this.safeTypeToString(t)))
-        const plainStrings = plainTypes.map(t => (t ? this.typeStringCache.get(t.id) ?? null : null))
+        for (const t of plainTypes) if (t) uniqueTypes.set(t.id, t)
+        await Promise.all([...uniqueTypes.values()].filter(t => !this.typeStringCache.has(t.id)).map(t => this.safeTypeToString(t)))
+        await Promise.all([...uniqueTypes.values()].map(t => this.moduleOfType(t)))
+        const plainStrings = plainTypes.map((t, k) => {
+            if (!t) return null
+            const module = this.exportsModuleCache.get(t.id)
+            // The object literal itself keeps its structural type, as it did under TypeScript 6.
+            if (module && nodes[plainIdx[k]].kind !== SyntaxKind.ObjectLiteralExpression) {
+                return `typeof import("${module.replace(MODULE_EXTENSION, "")}")`
+            }
+            return this.typeStringCache.get(t.id) ?? null
+        })
         plainIdx.forEach((nodeIdx, k) => { typeStrings[nodeIdx] = plainStrings[k] })
 
         const CHUNK = 512
@@ -160,6 +177,38 @@ export default class TscUtils {
             if (nodes.length > 0 && !anySucceeded) throw batchError
             return out
         }
+    }
+
+    /**
+     * Under TypeScript 6 the value of `require("./x")`, and `exports` / `module.exports` inside `x`,
+     * was typed `typeof import("<x>")` for a module that does `module.exports = { ... }`. TypeScript 7
+     * gives the object literal's own type instead, which loses the link to the module that the Joern
+     * frontend relies on (it maps `import("...")` types to the module's type declaration). Recover the
+     * module for such types: the type's symbol is the object literal, whose parent is the assignment
+     * `module.exports = <literal>` or `exports = <literal>`.
+     */
+    private async moduleOfType(type: Type): Promise<string | null> {
+        const known = this.exportsModuleCache.get(type.id)
+        if (known !== undefined) return known
+        let module: string | null = null
+        if (type.flags & TypeFlags.Object) {
+            try {
+                const symbol = await type.getSymbol()
+                if (symbol && (symbol.flags & SymbolFlags.ObjectLiteral)) {
+                    const literal: Node | undefined = await symbol.declarations?.[0]?.resolve()
+                    const assignment = literal?.parent
+                    if (literal && assignment && is.isBinaryExpression(assignment) && assignment.right === literal) {
+                        const target = assignment.left.getText()
+                        if (target === "module.exports" || target === "exports") module = literal.getSourceFile().fileName
+                    }
+                }
+            } catch {
+                // Not fatal: the type keeps its structural rendering. Not cached, so a later file retries.
+                return null
+            }
+        }
+        this.exportsModuleCache.set(type.id, module)
+        return module
     }
 
     private async specialNodeType(node: Node): Promise<string | null> {
