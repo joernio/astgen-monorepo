@@ -1,5 +1,5 @@
 import * as babelParser from "@babel/parser"
-import tsc from "typescript"
+import {ModuleKind, ScriptTarget, TypeFormatFlags, type CompilerOptions} from "typescript/async"
 
 /**
  * Default name of the per-source output directory. When the user does not pass
@@ -202,22 +202,19 @@ export const SAFE_BABEL_PARSER_OPTIONS: babelParser.ParserOptions = {
     plugins: [...COMMON_BABEL_PLUGINS],
 }
 
-export const DEFAULT_TSC_OPTIONS: tsc.CompilerOptions = {
-    target: tsc.ScriptTarget.ES2020,
-    module: tsc.ModuleKind.CommonJS,
+export const DEFAULT_TSC_OPTIONS: CompilerOptions = {
+    target: ScriptTarget.ES2020,
+    module: ModuleKind.CommonJS,
     allowJs: true,
     allowUnreachableCode: true,
     allowUnusedLabels: true,
-    alwaysStrict: false,
     noUncheckedIndexedAccess: false,
     noPropertyAccessFromIndexSignature: false,
     removeComments: true,
-    // Hidden TS 6.x option (absent from the public CompilerOptions typings,
-    // hence the spread-cast): orders union members, properties, and symbols by
-    // content instead of encounter-order type IDs, so typeToString output is
-    // deterministic across runtimes, machines, and checker query orders.
-    // Becomes the permanent, non-configurable default in TypeScript 7.
-    ...({ stableTypeOrdering: true } as tsc.CompilerOptions),
+    noEmit: true,
+    // Orders union members, properties and symbols by content instead of encounter-order type IDs
+    // so typeToString output is deterministic. Permanent default in TypeScript 7.
+    stableTypeOrdering: true,
 }
 
 /**
@@ -228,11 +225,15 @@ export const DEFAULT_TSC_OPTIONS: tsc.CompilerOptions = {
 export const MAX_TYPE_STRING_LENGTH: number = 500
 
 /**
- * `TypeFormatFlags` passed to `typeChecker.typeToString`. `InTypeAlias`
- * keeps the textual form closer to user-written aliases (avoids expanding
- * recursive references).
+ * `TypeFormatFlags` passed to `typeChecker.typeToString`. `InTypeAlias` keeps the textual form
+ * closer to user-written aliases (avoids expanding recursive references).
+ *
+ * `UseAliasDefinedOutsideCurrentScope` must stay: passing any flags replaces the checker's
+ * defaults, and without it TypeScript 7 qualifies a type alias declared in another module as
+ * `import("/abs/path/Module").Alias<T>`, which changes the shape of the string and leaks absolute
+ * paths of the analysed machine into the type map.
  */
-export const DEFAULT_TSC_TYPE_OPTIONS: number = tsc.TypeFormatFlags.InTypeAlias
+export const DEFAULT_TSC_TYPE_OPTIONS: number = TypeFormatFlags.InTypeAlias | TypeFormatFlags.UseAliasDefinedOutsideCurrentScope
 
 /**
  * Sentinel for "no usable type". Returned by

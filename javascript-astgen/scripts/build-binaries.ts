@@ -17,26 +17,30 @@ import * as path from "node:path"
 
 export {}
 
-// TscUtils.ts points tsc's default-lib resolution at an embedded copy of
-// `typescript/lib` (see the `assets` entry below) because the build machine's
-// `node_modules/typescript/lib` path baked in by Bun at compile time does not
-// exist on whatever machine eventually runs the compiled binary. Stage only
-// the `lib.*.d.ts` runtime-library files (~4 MB) into a scratch directory
-// rather than embedding the package's `lib/` wholesale (~23 MB, mostly the
-// typescript.js/tsc.js compiler bundles, which are already pulled in through
-// the normal import graph). The staged directory keeps the `lib` basename so
-// it lands at the same embedded path (`<binary>/lib`) that TscUtils.ts reads.
-const tsLibSrcDir = path.join(import.meta.dir, "..", "node_modules", "typescript", "lib")
-// The scratch directory lives outside the project: with `aot`, an asset directory below the
-// project root makes the compiled binary fail to find its worker entrypoint at run time.
-const stagedAssetsDir = fs.mkdtempSync(path.join(os.tmpdir(), "astgen-tslib-"))
-const stagedLibDir = path.join(stagedAssetsDir, "lib")
-fs.mkdirSync(stagedLibDir, {recursive: true})
-for (const entry of fs.readdirSync(tsLibSrcDir)) {
-    if (entry.startsWith("lib.") && entry.endsWith(".d.ts")) {
-        fs.copyFileSync(path.join(tsLibSrcDir, entry), path.join(stagedLibDir, entry))
+// TscUtils.ts runs the native TypeScript 7 compiler as a child process. A compiled binary cannot
+// execute a file from its embedded filesystem, so the platform's `tsc` executable and the
+// `lib.*.d.ts` files it needs next to it are embedded as an asset directory (`<binary>/tsc7`) and
+// copied to a per-user cache directory on first use (see TscRuntime.ts).
+// The package is picked by the host platform and architecture, which matches the `aot` rule that
+// every target is built on its own runner. The scratch directory lives outside the project: with
+// `aot`, an asset directory below the project root makes the compiled binary fail to find its
+// worker entrypoint at run time.
+const exeName = process.platform === "win32" ? "tsc.exe" : "tsc"
+const tscPkgDir = path.join(import.meta.dir, "..", "node_modules", "@typescript",
+    `typescript-${process.platform}-${process.arch}`)
+const stagedAssetsDir = fs.mkdtempSync(path.join(os.tmpdir(), "astgen-tsc7-"))
+const stagedTscDir = path.join(stagedAssetsDir, "tsc7")
+fs.mkdirSync(stagedTscDir, {recursive: true})
+for (const entry of fs.readdirSync(path.join(tscPkgDir, "lib"))) {
+    if (entry === exeName || (entry.startsWith("lib.") && entry.endsWith(".d.ts"))) {
+        fs.copyFileSync(path.join(tscPkgDir, "lib", entry), path.join(stagedTscDir, entry))
     }
 }
+// The manifest names the cache directory and lets TscRuntime.ts detect a truncated copy.
+fs.writeFileSync(path.join(stagedTscDir, "manifest.json"), JSON.stringify({
+    version: JSON.parse(fs.readFileSync(path.join(tscPkgDir, "package.json"), "utf8")).version,
+    exeSize: fs.statSync(path.join(stagedTscDir, exeName)).size,
+}))
 
 const targets = {
     "linux-x64": {target: "bun-linux-x64", outfile: "./astgen-linux-x64"},
@@ -58,7 +62,7 @@ console.log(`Building ${target}…`)
 
 const result = await Bun.build({
     entrypoints: ["./src/astgen.ts", "./src/AstWorker.ts"],
-    compile: {target, outfile, assets: [stagedLibDir], aot: true, trim: true},
+    compile: {target, outfile, assets: [stagedTscDir], aot: true, trim: true},
     minify: true,
 })
 fs.rmSync(stagedAssetsDir, {recursive: true, force: true})

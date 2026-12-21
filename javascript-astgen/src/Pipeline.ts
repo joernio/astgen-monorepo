@@ -17,10 +17,10 @@ import {defaultPoolSize, WorkerPool} from "./WorkerPool"
  * @returns A TscUtils instance, or undefined if type extraction is disabled,
  *          the files array is empty, or initialization fails.
  */
-function buildTscUtils(files: string[], options: Options): TscUtils | undefined {
+async function buildTscUtils(files: string[], options: Options): Promise<TscUtils | undefined> {
     if (!options.tsTypes || files.length === 0) return undefined
     try {
-        return new TscUtils(files)
+        return await TscUtils.create(files)
     } catch (err) {
         Logger.warn("Retrieving types", ":", getErrorMessage(err))
         return undefined
@@ -91,7 +91,7 @@ async function processTypeFiles(
 ): Promise<void> {
     for (const filePath of filePaths) {
         try {
-            const typeMap = tscUtils.typeMapForFile(filePath)
+            const typeMap = await tscUtils.typeMapForFile(filePath)
             if (typeMap.size !== 0) {
                 await Writers.writeTypesFile(filePath, typeMap, options, sink)
             }
@@ -156,8 +156,13 @@ export default async function start(options: Options, sink: WriteSink = new FsWr
     // across runtimes and machines (complements stableTypeOrdering, Defaults.ts).
     filePaths.sort()
 
-    const tscUtils = buildTscUtils(filePaths, options)
+    const tscUtils = await buildTscUtils(filePaths, options)
     if (tscUtils) {
-        await processTypeFiles(filePaths, options, sink, tscUtils)
+        try {
+            await processTypeFiles(filePaths, options, sink, tscUtils)
+        } finally {
+            // Closing a compiler that already died must not fail a run whose output is written.
+            await tscUtils.close().catch((err) => Logger.warn("Stopping type extraction", ":", getErrorMessage(err)))
+        }
     }
 }

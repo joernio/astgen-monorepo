@@ -60,6 +60,8 @@ Platform notes
 - The binaries of `abap-astgen` and `javascript-astgen` are built with `bun run binary` for the platform you run it
   on, with Bun's `aot` and `trim` options. `aot` cannot cross-compile, so CI builds each of the six targets on its own
   runner. You do not need it for development, `bun src/astgen.ts` runs the sources directly.
+  The `javascript-astgen` binary also embeds the native TypeScript compiler of the build platform, which is another
+  reason the host must match the target.
 - CI ad-hoc signs the macOS binaries produced by Bun with `codesign`. You do not need that locally.
 
 Running an astgen from source

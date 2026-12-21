@@ -102,6 +102,10 @@ jobs:
           echo 'const x: number = 1' > smoke/a.ts
           (cd smoke && ../${{ matrix.asset }} -t ts -o out -r)
           test -s smoke/out/a.ts.json
+          # The type map is only produced when the embedded TypeScript compiler starts, and the
+          # CLI turns a failure there into a warning, so check it explicitly.
+          test -s smoke/out/a.ts.typemap
+          grep -q number smoke/out/a.ts.typemap
       - name: Print size
         run: ls -lh ./astgen*
       - name: Upload binary
