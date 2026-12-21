@@ -213,4 +213,41 @@ describe("typeMapForFile determinism", () => {
             })
         })
     })
+
+    it("renders type aliases from other modules by name, without import() qualifiers or absolute paths", async () => {
+        await withTmpDir(async (tmpDir) => {
+            const use = [
+                'import {DeepPartial, Options} from "./common/DeepPartial"',
+                "export function f<K, V>(m: Map<DeepPartial<K>, DeepPartial<V>>, o: Options) {",
+                "    const x = m",
+                "    return o",
+                "}",
+                "",
+            ].join("\n")
+            writeFiles(tmpDir, [
+                {
+                    name: "common/DeepPartial.ts",
+                    code: [
+                        "export type DeepPartial<T> = T | (T extends Array<infer U> ? DeepPartial<U>[] : { [K in keyof T]?: DeepPartial<T[K]> })",
+                        "export interface Options { name: string }",
+                        "",
+                    ].join("\n"),
+                },
+                {name: "use.ts", code: use},
+            ])
+            const useFile = path.join(tmpDir, "use.ts")
+            const utils = await TscUtils.create([useFile, path.join(tmpDir, "common/DeepPartial.ts")])
+            try {
+                const map = await utils.typeMapForFile(useFile)
+                const start = use.indexOf("x = m")
+                expect(map.get(encodePos(start, start + 1))).toBe("Map<DeepPartial<K>, DeepPartial<V>>")
+                for (const value of map.values()) {
+                    expect(value).not.toContain("import(")
+                    expect(value).not.toContain(tmpDir)
+                }
+            } finally {
+                await utils.close()
+            }
+        })
+    })
 })

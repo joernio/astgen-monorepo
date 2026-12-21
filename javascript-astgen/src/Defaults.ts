@@ -225,11 +225,15 @@ export const DEFAULT_TSC_OPTIONS: CompilerOptions = {
 export const MAX_TYPE_STRING_LENGTH: number = 500
 
 /**
- * `TypeFormatFlags` passed to `typeChecker.typeToString`. `InTypeAlias`
- * keeps the textual form closer to user-written aliases (avoids expanding
- * recursive references).
+ * `TypeFormatFlags` passed to `typeChecker.typeToString`. `InTypeAlias` keeps the textual form
+ * closer to user-written aliases (avoids expanding recursive references).
+ *
+ * `UseAliasDefinedOutsideCurrentScope` must stay: passing any flags replaces the checker's
+ * defaults, and without it TypeScript 7 qualifies a type alias declared in another module as
+ * `import("/abs/path/Module").Alias<T>`, which changes the shape of the string and leaks absolute
+ * paths of the analysed machine into the type map.
  */
-export const DEFAULT_TSC_TYPE_OPTIONS: number = TypeFormatFlags.InTypeAlias
+export const DEFAULT_TSC_TYPE_OPTIONS: number = TypeFormatFlags.InTypeAlias | TypeFormatFlags.UseAliasDefinedOutsideCurrentScope
 
 /**
  * Sentinel for "no usable type". Returned by
