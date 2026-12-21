@@ -40,7 +40,9 @@ Platform-specific standalone binaries can be built using `bun build --compile`:
 bun run binary
 ```
 
-This cross-compiles standalone executables with an embedded Bun runtime for all targets in parallel:
+This builds a standalone executable with an embedded Bun runtime for the platform you run it on. The binary is
+compiled ahead of time (`aot`) and trimmed (`trim`), so it cannot be cross-compiled. CI builds each target on its own
+runner:
 - Linux (x64, arm64)
 - macOS (x64, arm64)
 - Windows (x64, arm64)
