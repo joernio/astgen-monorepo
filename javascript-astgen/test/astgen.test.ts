@@ -25,9 +25,10 @@ describe("astgen basic functionality", () => {
             expect(parsed[findOffsets(code, "foo", 0)]).toEqual("string")
             expect(parsed[findOffsets(code, "bar", 0)]).toEqual("{ foo: string; }")
             expect(parsed[findOffsets(code, "foo", 1)]).toEqual("string")
-            expect(parsed[findOffsets(code, "exports", 0)]).toEqual("{ foo: any; }")
+            // TypeScript 7 infers the CommonJS `exports.foo = ...` assignment; 6.x reported `{ foo: any; }`.
+            expect(parsed[findOffsets(code, "exports", 0)]).toEqual("{ foo: string; }")
             expect(parsed[findOffsets(code, "bar", 2)]).toEqual("{ foo: string; }")
-            expect(parsed[findOffsets(code, "module.exports = bar")]).toEqual("{ foo: any; }")
+            expect(parsed[findOffsets(code, "module.exports = bar")]).toEqual("{ foo: string; }")
         })
     })
 

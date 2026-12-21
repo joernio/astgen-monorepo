@@ -1,21 +1,9 @@
 import * as Defaults from "./Defaults"
+import {resolveTscExe} from "./TscRuntime"
 
-import tsc from "typescript"
-import * as path from "node:path"
-
-// tsc resolves its bundled lib.*.d.ts files (Array, Uppercase<T>, etc.) relative to
-// `ts.sys.getExecutingFilePath()`. Bun's bundler bakes that path in at compile time
-// as the build machine's absolute `node_modules/typescript/lib` path, which does not
-// exist on whatever machine eventually runs the compiled binary — silently starving
-// the TypeChecker of its standard library (arrays degrade to `{}`, intrinsics like
-// `Uppercase<T>` never resolve, and everything otherwise resolvable falls back to
-// `any`). Point it at the copy of that directory embedded alongside the binary
-// instead (see the matching `assets` entry in scripts/build-binaries.ts). Only the
-// directory is used (via getDirectoryPath in tsc), so the filename here is a dummy.
-if (Bun.isStandaloneExecutable) {
-    const embeddedLibDir = path.join(import.meta.dir, "lib")
-    tsc.sys.getExecutingFilePath = () => path.join(embeddedLibDir, "typescript.js")
-}
+import {API, SignatureKind, type Checker, type Program, type Signature, type Type} from "typescript/async"
+import {SyntaxKind, type Node} from "typescript/ast"
+import * as is from "typescript/ast/is"
 
 export type TypeMap = Map<number, string>
 
@@ -58,67 +46,135 @@ export function decodePos(key: number): [number, number] {
  * - Identifies signature declarations and function-like nodes.
  */
 export default class TscUtils {
-    private readonly program: tsc.Program
-    private readonly typeChecker: tsc.TypeChecker
+    /** Rendered type strings by type id; ids are stable for the lifetime of the program. */
+    private readonly typeStringCache = new Map<number, string | null>()
+    private closed = false
+    /** Compiler calls that failed / succeeded; lets a file fail loudly when the compiler is gone. */
+    private failures = 0
+    private successes = 0
+    private lastError: unknown
 
-    constructor(files: string[]) {
-        this.program = tsc.createProgram(files, Defaults.DEFAULT_TSC_OPTIONS)
-        this.typeChecker = this.program.getTypeChecker()
+    private constructor(
+        private readonly api: API,
+        private readonly program: Program,
+        private readonly checker: Checker,
+    ) {}
+
+    static async create(files: string[]): Promise<TscUtils> {
+        const api = new API({cwd: process.cwd(), tsserverPath: resolveTscExe()})
+        try {
+            const program = await api.createProgram(files, Defaults.DEFAULT_TSC_OPTIONS)
+            return new TscUtils(api, program, program.getProject().checker)
+        } catch (err) {
+            await api.close()
+            throw err
+        }
+    }
+
+    /** Stops the native compiler process. Must be called once all type maps are produced. */
+    async close(): Promise<void> {
+        if (this.closed) return
+        this.closed = true
+        await this.api.close()
     }
 
     /**
-     * Generates a map of node positions to their inferred type strings for a given TypeScript source file.
-     *
-     * This method traverses the AST of the specified file, analyzes each node using the TypeScript compiler API,
-     * and records the type information for relevant nodes. The resulting map keys each node's position as a
-     * packed (start, end) number (see {@link encodePos}); writers decode it back to "start:end" on output.
-     *
-     * @param file - The path to the TypeScript source file to analyze.
-     * @returns A `TypeMap` mapping node positions to their inferred type strings.
+     * Generates a map of node positions to their inferred type strings for a given source file.
+     * Keys are packed (start, end) numbers (see {@link encodePos}); writers decode them on output.
+     * When several nodes share a span, the last one in post-order wins, as before.
      */
-    typeMapForFile(file: string): TypeMap {
-        const seenTypes = new Map<number, string>()
-
-        const addType = (node: tsc.Node): void => {
-            if (!this.shouldResolveType(node)) return
-            let typeStr: string | null
-            if (this.isSignatureDeclaration(node)) {
-                const signature = this.typeChecker.getSignatureFromDeclaration(node)
-                if (signature) {
-                    const returnType: tsc.Type = this.typeChecker.getReturnTypeOfSignature(signature)
-                    typeStr = this.safeTypeToString(returnType)
-                } else {
-                    typeStr = this.safeTypeToString(this.typeChecker.getTypeAtLocation(node))
-                }
-            } else if (tsc.isFunctionLike(node)) {
-                const funcType: tsc.Type = this.typeChecker.getTypeAtLocation(node)
-                const funcSignature: tsc.Signature = this.typeChecker.getSignaturesOfType(funcType, tsc.SignatureKind.Call)[0]
-                typeStr = funcSignature
-                    ? this.safeTypeToString(funcSignature.getReturnType())
-                    : this.safeTypeToString(funcType)
-            } else {
-                typeStr = this.safeTypeToString(this.typeChecker.getTypeAtLocation(node))
-            }
-            if (typeStr !== null) {
-                seenTypes.set(encodePos(node.getStart(), node.getEnd()), typeStr)
-            }
-        }
-
-        const sourceFile = this.program.getSourceFile(file)
+    async typeMapForFile(file: string): Promise<TypeMap> {
+        const sourceFile = await this.program.getSourceFile(file)
         if (!sourceFile) {
             throw new Error(`TscUtils: source file not present in program: ${file}`)
         }
-        this.forEachNode(sourceFile, addType)
+
+        this.failures = 0
+        this.successes = 0
+        const nodes: Node[] = []
+        const visit = (node: Node): void => {
+            node.forEachChild(visit)
+            if (this.shouldResolveType(node)) nodes.push(node)
+        }
+        visit(sourceFile)
+
+        // Plain nodes are resolved in one batched request; signature-like nodes need extra
+        // round trips and are resolved individually.
+        const typeStrings: (string | null)[] = new Array(nodes.length).fill(null)
+        const plainIdx: number[] = []
+        const specialIdx: number[] = []
+        nodes.forEach((node, i) => {
+            if (this.isSignatureDeclaration(node) || is.isFunctionLike(node)) specialIdx.push(i)
+            else plainIdx.push(i)
+        })
+
+        const plainTypes = await this.typesAtLocations(plainIdx.map(i => nodes[i]))
+        const uniqueTypes = new Map<number, Type>()
+        for (const t of plainTypes) if (t && !this.typeStringCache.has(t.id)) uniqueTypes.set(t.id, t)
+        await Promise.all([...uniqueTypes.values()].map(t => this.safeTypeToString(t)))
+        const plainStrings = plainTypes.map(t => (t ? this.typeStringCache.get(t.id) ?? null : null))
+        plainIdx.forEach((nodeIdx, k) => { typeStrings[nodeIdx] = plainStrings[k] })
+
+        const CHUNK = 512
+        for (let c = 0; c < specialIdx.length; c += CHUNK) {
+            const slice = specialIdx.slice(c, c + CHUNK)
+            const results = await Promise.all(slice.map(i => this.specialNodeType(nodes[i]).catch((err) => { this.failures++; this.lastError = err; return null })))
+            slice.forEach((nodeIdx, k) => { typeStrings[nodeIdx] = results[k] })
+        }
+
+        // Individual failures are tolerated (a node without a type is simply left out), but a file
+        // where nothing succeeded means the compiler is gone: report it instead of writing nothing.
+        if (this.failures > 0 && this.successes === 0) {
+            throw this.lastError instanceof Error ? this.lastError : new Error(String(this.lastError))
+        }
+
+        const seenTypes = new Map<number, string>()
+        nodes.forEach((node, i) => {
+            const typeStr = typeStrings[i]
+            if (typeStr !== null) seenTypes.set(encodePos(node.getStart(), node.getEnd()), typeStr)
+        })
         return seenTypes
     }
 
-    private forEachNode(ast: tsc.Node, callback: (node: tsc.Node) => void): void {
-        function visit(node: tsc.Node) {
-            tsc.forEachChild(node, visit)
-            callback(node)
+    private async typesAtLocations(nodes: Node[]): Promise<(Type | undefined)[]> {
+        try {
+            return await this.checker.getTypeAtLocation(nodes)
+        } catch (batchError) {
+            // One throwing node must not cost the whole file, so retry node by node. A run of
+            // consecutive failures means the problem is not a single node (for example the compiler
+            // exited), and retrying every remaining node would only produce more failures.
+            const MAX_CONSECUTIVE_FAILURES = 20
+            const out: (Type | undefined)[] = []
+            let consecutive = 0
+            let anySucceeded = false
+            for (const node of nodes) {
+                try {
+                    out.push(await this.checker.getTypeAtLocation(node))
+                    anySucceeded = true
+                    consecutive = 0
+                } catch {
+                    out.push(undefined)
+                    if (++consecutive >= MAX_CONSECUTIVE_FAILURES) throw batchError
+                }
+            }
+            if (nodes.length > 0 && !anySucceeded) throw batchError
+            return out
         }
+    }
 
-        visit(ast)
+    private async specialNodeType(node: Node): Promise<string | null> {
+        if (this.isSignatureDeclaration(node)) {
+            const signature = await this.checker.getSignatureFromDeclaration(node)
+            if (signature) {
+                return this.safeTypeToString(await this.checker.getReturnTypeOfSignature(signature))
+            }
+            return this.safeTypeToString(await this.checker.getTypeAtLocation(node))
+        }
+        const funcType = await this.checker.getTypeAtLocation(node)
+        const funcSignature: Signature | undefined = (await this.checker.getSignaturesOfType(funcType, SignatureKind.Call))[0]
+        return funcSignature
+            ? this.safeTypeToString(await this.checker.getReturnTypeOfSignature(funcSignature))
+            : this.safeTypeToString(funcType)
     }
 
     /**
@@ -130,39 +186,53 @@ export default class TscUtils {
      * - quoted literal types (`"foo"`, `` `bar` ``) → `string`
      * - array suffix types (`Foo[]`) → `__ecma.Array`
      */
-    private safeTypeToString(node: tsc.Type): string | null {
+    private async safeTypeToString(type: Type | undefined): Promise<string | null> {
+        if (!type) return null
+        const cached = this.typeStringCache.get(type.id)
+        if (cached !== undefined) return cached
+        const rendered = await this.renderType(type)
+        // A failed call is not remembered: the next file gets to try again.
+        if (rendered === undefined) return null
+        this.typeStringCache.set(type.id, rendered)
+        return rendered
+    }
+
+    /** Returns `undefined` when the compiler call itself failed, `null` when the type is filtered out. */
+    private async renderType(type: Type): Promise<string | null | undefined> {
+        let tpe: string
         try {
-            const tpe: string = this.typeChecker.typeToString(node, undefined, Defaults.DEFAULT_TSC_TYPE_OPTIONS)
-            if (tpe.length === 0) return null
-            if (tpe.length > Defaults.MAX_TYPE_STRING_LENGTH) return null
-            if (tpe === Defaults.UNKNOWN) return null
-            if (tpe === Defaults.ANY) return null
-            if (tpe.startsWith(Defaults.UNRESOLVED)) return null
-            if (Defaults.STRING_REGEX.test(tpe)) return "string"
-            if (Defaults.ARRAY_REGEX.test(tpe)) return "__ecma.Array"
-            return tpe
-        } catch {
-            return null
+            tpe = await this.checker.typeToString(type, undefined, Defaults.DEFAULT_TSC_TYPE_OPTIONS)
+        } catch (err) {
+            this.failures++
+            this.lastError = err
+            return undefined
         }
+        this.successes++
+        if (tpe.length === 0) return null
+        if (tpe.length > Defaults.MAX_TYPE_STRING_LENGTH) return null
+        if (tpe === Defaults.UNKNOWN) return null
+        if (tpe === Defaults.ANY) return null
+        if (tpe.startsWith(Defaults.UNRESOLVED)) return null
+        if (Defaults.STRING_REGEX.test(tpe)) return "string"
+        if (Defaults.ARRAY_REGEX.test(tpe)) return "__ecma.Array"
+        return tpe
     }
 
-    private isSignatureDeclaration(node: tsc.Node): node is tsc.SignatureDeclaration {
-        return tsc.isSetAccessor(node) || tsc.isGetAccessor(node) ||
-            tsc.isConstructSignatureDeclaration(node) || tsc.isMethodDeclaration(node) ||
-            tsc.isFunctionDeclaration(node) || tsc.isConstructorDeclaration(node)
+    private isSignatureDeclaration(node: Node): boolean {
+        return is.isSetAccessorDeclaration(node) || is.isGetAccessorDeclaration(node) ||
+            is.isConstructSignatureDeclaration(node) || is.isMethodDeclaration(node) ||
+            is.isFunctionDeclaration(node) || is.isConstructorDeclaration(node)
     }
 
-    private shouldResolveType(node: tsc.Node): boolean {
+    private shouldResolveType(node: Node): boolean {
         const k = node.kind
-        if (k === tsc.SyntaxKind.SourceFile) return false
-        if (k === tsc.SyntaxKind.EndOfFileToken) return false
-        if (k === tsc.SyntaxKind.SyntaxList) return false
-        if (k >= tsc.SyntaxKind.FirstKeyword && k <= tsc.SyntaxKind.LastKeyword) return false
-        if (k >= tsc.SyntaxKind.FirstPunctuation && k <= tsc.SyntaxKind.LastPunctuation) return false
-        if (k === tsc.SyntaxKind.Decorator) return false
-        if (k >= tsc.SyntaxKind.FirstStatement && k <= tsc.SyntaxKind.LastStatement) return false
+        if (k === SyntaxKind.SourceFile) return false
+        if (k === SyntaxKind.EndOfFile) return false
+        if (k === SyntaxKind.SyntaxList) return false
+        if (k >= SyntaxKind.FirstKeyword && k <= SyntaxKind.LastKeyword) return false
+        if (k >= SyntaxKind.FirstPunctuation && k <= SyntaxKind.LastPunctuation) return false
+        if (k === SyntaxKind.Decorator) return false
+        if (k >= SyntaxKind.FirstStatement && k <= SyntaxKind.LastStatement) return false
         return true
     }
-
 }
-

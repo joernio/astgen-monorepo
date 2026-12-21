@@ -16,7 +16,7 @@
     "@babel/parser": "^8.1.0",
     "@babel/types": "^8.1.0",
     "readdirp": "^5.0.0",
-    "typescript": "^6.0.3",
+    "typescript": "7.1.2",
     "yargs": "^17.7.2"
   },
   "scripts": {

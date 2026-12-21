@@ -70,15 +70,16 @@ describe("typeMapForFile determinism", () => {
             const rendered: string[] = []
             for (const roots of rootOrders) {
                 for (const query of queryOrders) {
-                    const utils = new TscUtils(roots.map(abs))
+                    const utils = await TscUtils.create(roots.map(abs))
                     let uMap: Map<number, string> = new Map()
                     for (const f of query) {
-                        const m = utils.typeMapForFile(abs(f))
+                        const m = await utils.typeMapForFile(abs(f))
                         if (f === "u.ts") uMap = m
                     }
                     // Sort entries so the comparison does not rely on
                     // traversal/insertion order.
                     rendered.push(JSON.stringify([...uMap].sort((a, b) => a[0] - b[0])))
+                    await utils.close()
                 }
             }
             for (const r of rendered) {
@@ -90,11 +91,126 @@ describe("typeMapForFile determinism", () => {
     it("renders union members in canonical content order", async () => {
         await withTmpDir(async (tmpDir) => {
             writeFiles(tmpDir, files)
-            const utils = new TscUtils(files.map((f) => path.join(tmpDir, f.name)))
-            const map = utils.typeMapForFile(path.join(tmpDir, "u.ts"))
+            const utils = await TscUtils.create(files.map((f) => path.join(tmpDir, f.name)))
+            const map = await utils.typeMapForFile(path.join(tmpDir, "u.ts"))
+            await utils.close()
             const code = files[2].code
             const start = code.indexOf("t: T")
             expect(map.get(encodePos(start, start + 1))).toBe(`"x" | "y" | C1 | C2`)
+        })
+    })
+
+    it("resolves return types of functions, methods and arrow functions", async () => {
+        await withTmpDir(async (tmpDir) => {
+            const code = [
+                "export function f(a: number) { return [a] }",
+                "export class K { m(): string { return 's' } get g() { return 1 } }",
+                "export const arrow = (b: boolean) => b ? 'y' : 'n'",
+                "",
+            ].join("\n")
+            writeFiles(tmpDir, [{name: "sig.ts", code}])
+            const file = path.join(tmpDir, "sig.ts")
+            const utils = await TscUtils.create([file])
+            try {
+                const map = await utils.typeMapForFile(file)
+                const typeOf = (needle: string, from = 0): string | undefined => {
+                    const start = code.indexOf(needle, from)
+                    return map.get(encodePos(start, start + needle.length))
+                }
+                expect(typeOf("export function f(a: number) { return [a] }")).toBe("__ecma.Array")
+                expect(typeOf("m(): string { return 's' }")).toBe("string")
+                expect(typeOf("get g() { return 1 }")).toBe("number")
+                expect(typeOf("(b: boolean) => b ? 'y' : 'n'")).toBe("string")
+            } finally {
+                await utils.close()
+            }
+        })
+    })
+
+    it("can be closed more than once", async () => {
+        await withTmpDir(async (tmpDir) => {
+            writeFiles(tmpDir, [{name: "a.ts", code: "export const a = 1\n"}])
+            const utils = await TscUtils.create([path.join(tmpDir, "a.ts")])
+            await utils.close()
+            await utils.close()
+        })
+    })
+
+    describe("failure handling", () => {
+        const code = "export const a = 1\nexport const b = 'x'\nexport function f() { return [a] }\n"
+
+        async function withUtils(run: (utils: TscUtils, file: string) => Promise<void>): Promise<void> {
+            await withTmpDir(async (tmpDir) => {
+                writeFiles(tmpDir, [{name: "m.ts", code}])
+                const file = path.join(tmpDir, "m.ts")
+                const utils = await TscUtils.create([file])
+                try {
+                    await run(utils, file)
+                } finally {
+                    await utils.close()
+                }
+            })
+        }
+        const checkerOf = (utils: TscUtils): any => (utils as any).checker
+
+        it("falls back to node-by-node lookups when the batched lookup throws", async () => {
+            await withUtils(async (utils, file) => {
+                const expected = await utils.typeMapForFile(file)
+                const checker = checkerOf(utils)
+                const original = checker.getTypeAtLocation.bind(checker)
+                checker.getTypeAtLocation = (arg: unknown) =>
+                    Array.isArray(arg) ? Promise.reject(new Error("batch failed")) : original(arg)
+
+                const actual = await utils.typeMapForFile(file)
+                expect(actual.size).toBeGreaterThan(0)
+                expect([...actual]).toEqual([...expected])
+            })
+        })
+
+        it("renders each distinct type only once across files", async () => {
+            await withUtils(async (utils, file) => {
+                const checker = checkerOf(utils)
+                const original = checker.typeToString.bind(checker)
+                let calls = 0
+                checker.typeToString = (...args: unknown[]) => { calls++; return original(...args) }
+
+                await utils.typeMapForFile(file)
+                const afterFirst = calls
+                expect(afterFirst).toBeGreaterThan(0)
+                await utils.typeMapForFile(file)
+                expect(calls).toBe(afterFirst)
+            })
+        })
+
+        it("reports a file when the compiler fails for every node, and recovers afterwards", async () => {
+            await withUtils(async (utils, file) => {
+                const expected = await utils.typeMapForFile(file)
+                const fresh = await TscUtils.create([file])
+                try {
+                    const freshChecker = checkerOf(fresh)
+                    const original = freshChecker.typeToString.bind(freshChecker)
+                    freshChecker.typeToString = () => Promise.reject(new Error("connection closed"))
+                    await expect(fresh.typeMapForFile(file)).rejects.toThrow("connection closed")
+
+                    // A failed render must not be remembered as "no type" for later files.
+                    freshChecker.typeToString = original
+                    expect([...(await fresh.typeMapForFile(file))]).toEqual([...expected])
+                } finally {
+                    await fresh.close()
+                }
+            })
+        })
+
+        it("stops retrying node by node once failures pile up", async () => {
+            await withUtils(async (utils, file) => {
+                const checker = checkerOf(utils)
+                let calls = 0
+                checker.getTypeAtLocation = () => { calls++; return Promise.reject(new Error("gone")) }
+
+                await expect(utils.typeMapForFile(file)).rejects.toThrow("gone")
+                // one batch call plus at most a bounded number of single-node retries
+                expect(calls).toBeLessThan(50)
+            })
         })
     })
 })

@@ -19,10 +19,22 @@ This package is **CLI-only** — install it for the `astgen` binary; programmati
 - [Bun](https://bun.sh) >= 1.4 (for development/testing)
 - No runtime required for standalone binaries
 
+## Runtime cache
+
+Type extraction runs the native TypeScript compiler as a child process. The standalone binaries embed that executable and copy it, on first use, to a per-user cache directory that later runs reuse (about 30 MB):
+
+| OS | Location |
+|----|----------|
+| Linux | `$XDG_CACHE_HOME/astgen` or `~/.cache/astgen` |
+| macOS | `$XDG_CACHE_HOME/astgen` or `~/Library/Caches/astgen` |
+| Windows | `%LOCALAPPDATA%\astgen` |
+
+If that location is not writable, `<temp dir>/astgen-<uid>` is used instead. A cache directory that is not owned by the current user, or that other users can write to, is refused and type extraction is skipped with a warning. Delete the directory to clear the cache; it is recreated on the next run. Running from source (`bun src/astgen.ts`) uses the compiler from `node_modules` and needs no cache.
+
 ## Key Dependencies
 
 - **@babel/parser** 8.1.x — JavaScript/TypeScript parsing
-- **TypeScript** 6.0.x — Type checking and analysis
+- **TypeScript** 7.1.x — Type checking and analysis. The native compiler runs as a child process, see [Runtime cache](#runtime-cache)
 - **readdirp** 5.0.x — Recursive directory traversal
 - **yargs** 17.7.x — Command-line argument parsing
 
@@ -163,7 +175,8 @@ The CLI entry point is [`src/astgen.ts`](src/astgen.ts), which delegates to [`sr
 - [`Writers.ts`](src/Writers.ts) — derives output paths and writes via a `WriteSink`.
 - [`WriteSink.ts`](src/WriteSink.ts) — abstraction over filesystem writes; the default `FsWriteSink` deduplicates `mkdir -p` calls and streams JSON.
 - [`FileUtils.ts`](src/FileUtils.ts) — recursive directory traversal, exclusion rules, content validation.
-- [`TscUtils.ts`](src/TscUtils.ts) — TypeScript type extraction.
+- [`TscUtils.ts`](src/TscUtils.ts) — TypeScript type extraction through the async TypeScript 7 API (`TscUtils.create`, then `close` when done).
+- [`TscRuntime.ts`](src/TscRuntime.ts) — locates the native `tsc` executable, extracting it from the compiled binary on first use.
 - [`VueCodeCleaner.ts`](src/VueCodeCleaner.ts) — strips Vue SFC wrapping so the script body parses as JS.
 - [`JsonUtils.ts`](src/JsonUtils.ts) — buffered streaming JSON serializer with circular-reference handling.
 - [`Logger.ts`](src/Logger.ts) — module-level logging seam (default forwards to `console`); tests can swap implementations.

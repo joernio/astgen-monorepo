@@ -48,7 +48,7 @@ accessors, and run the regression framework where available.
 
 | Tool | Where | Notes |
 |------|-------|-------|
-| `javascript-astgen` | `package.json`: `@babel/parser`, `@babel/types`, `typescript` | Keep `@babel/parser` and `@babel/types` on the same version. Run `bun install`, commit `bun.lock`, regenerate `BabelNodeSyntax.scala`. The schema test shows where the parser output no longer matches the overlay in `BabelSchema.ts`. |
+| `javascript-astgen` | `package.json`: `@babel/parser`, `@babel/types`, `typescript` | Keep `@babel/parser` and `@babel/types` on the same version. Keep `typescript` pinned to an exact version: it pulls the matching native compiler packages, and its API is still evolving. Run `bun install`, commit `bun.lock`, regenerate `BabelNodeSyntax.scala`. The schema test shows where the parser output no longer matches the overlay in `BabelSchema.ts`. |
 | `abap-astgen` | `package.json`: `@abaplint/core` | Run `bun install`, commit `bun.lock`. |
 | `rust-astgen` | `[workspace.dependencies]` in `Cargo.toml`: the `ra_ap_*` crates | They are released together, so bump all to the same version in one change. The build script of `scala_bindings_gen` copies `rust.ungram` from the resolved `ra_ap_syntax`. Regenerate `RustNodeSyntax.scala`, and commit `Cargo.lock`, `rust.ungram` and the Scala file. |
 | `swift-astgen` | `Package.swift` (`swift-syntax`) | Run `swift package resolve`, then `scripts/refresh-codegen.sh` (needs `jq`) to re-vendor `Sources/CodeGeneration/SyntaxSupport` for the pinned tag, then `swift build && swift test` and regenerate `SwiftNodeSyntax.scala`. Commit `Package.resolved`. |
